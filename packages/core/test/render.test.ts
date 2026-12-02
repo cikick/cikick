@@ -84,4 +84,12 @@ describe('rendering', () => {
     expect(ActionRef.of(`a/b@${SHA('c')}`).sha).toBe(SHA('c'));
     expect(() => ActionRef.of('nope')).toThrow();
   });
+
+  it('addSteps adds steps in order', () => {
+    const app = new App();
+    const job = new Workflow(app, 'w', { on: { push: {} } }).addJob('j');
+    const added = job.addSteps({ run: 'a' }, { run: 'b' });
+    expect(added).toHaveLength(2);
+    expect(job.steps.map((s) => s.render().run)).toEqual(['a', 'b']);
+  });
 });
