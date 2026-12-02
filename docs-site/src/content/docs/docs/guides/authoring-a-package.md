@@ -33,11 +33,11 @@ wf-node-ci/
   },
   "files": ["dist", "CHANGELOG.md"],
   "scripts": { "build": "tsc -p tsconfig.json", "test": "vitest run" },
-  "dependencies": { "@cikick/core": "^0.1.0", "constructs": "^10.8.1", "ts-morph": "^28.0.0" }
+  "dependencies": { "@cikick/core": "^0.7.0", "constructs": "^10.8.1", "ts-morph": "^28.0.0" }
 }
 ```
 
-(The example package sets `"private": true` and uses `workspace:*` for `@cikick/core` because it lives in the monorepo; a package you publish should not be private and needs real version ranges. Whether `@cikick/core` is on the registry is for you to verify.)
+(The example package sets `"private": true` and uses `workspace:*` for `@cikick/core` because it lives in the monorepo; a package you publish should not be private and needs real version ranges.)
 
 What matters:
 

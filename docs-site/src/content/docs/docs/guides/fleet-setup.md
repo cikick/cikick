@@ -9,7 +9,7 @@ You will create a dedicated repository for fleet configuration, select the repos
 
 - Admin permission on every repository you want to manage. `select` only offers repositories where your token's user has `permissions.admin`.
 - A personal access token exported as `GITHUB_TOKEN` or `GH_TOKEN` (`GITHUB_TOKEN` wins if both are set). With neither, every command fails with `No GitHub token: set GITHUB_TOKEN or GH_TOKEN.` The client takes a token only; it lists your repositories via `GET /user/repos`, so it needs a user token rather than the per-run `GITHUB_TOKEN` of a workflow.
-- `@cikick/fleet` (binary `cikick-fleet`). Check that it is available on your registry before depending on it (`npm view @cikick/fleet`); the repository has it at version `0.1.0`.
+- `@cikick/fleet` (binary `cikick-fleet`). Install it with `npm install --save-dev @cikick/fleet`.
 
 ## 1. Create a repository for fleet config
 

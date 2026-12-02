@@ -16,10 +16,6 @@ You will turn a repository's GitHub Actions workflows into TypeScript that cikic
 npm install --save-dev @cikick/cli @cikick/core @cikick/policies
 ```
 
-:::caution
-These are the package names (`@cikick/cli`, `@cikick/core`, `@cikick/policies`, all at version `0.1.0` in the repository, none marked `private`). Whether they are published to the npm registry yet is not something the repository tells us. Run `npm view @cikick/cli` to check before relying on this command; if they are not published, install them from a checkout of the monorepo (`pnpm install && pnpm build`, then reference the workspace packages).
-:::
-
 `@cikick/cli` provides the `cikick` binary. `@cikick/core` is what your config imports (`App`, `Workflow`, `secret`, ...). `@cikick/policies` is optional and used in step 5.
 
 ## 2. Initialize
