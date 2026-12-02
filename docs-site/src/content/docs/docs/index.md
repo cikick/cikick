@@ -5,9 +5,7 @@ description: What cikick is, what it replaces, and where to start.
 
 cikick is a CDK-style manager for GitHub Actions. You describe workflows as TypeScript constructs; `cikick synth` renders plain `.github/workflows/*.yml`, resolves every action to a commit SHA, and records the result in `cikick.lock.json`. Shared workflows ship as npm packages that can carry migrations, so a breaking change reaches every repo as a pull request.
 
-:::caution
-cikick is pre-release (0.1.0). The packages in this repository are not yet published to a registry; see the [quickstart](/cikick/docs/guides/quickstart/) for how to run it today.
-:::
+All packages are published on npm under the `@cikick` scope. Start with the [quickstart](/cikick/docs/guides/quickstart/).
 
 ## Packages
 

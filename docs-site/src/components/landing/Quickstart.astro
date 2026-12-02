@@ -1,23 +1,19 @@
 ---
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const cmds = `git clone https://github.com/cikick/cikick && cd cikick
-# the 2nd install links the built bins
-pnpm install && pnpm build && pnpm install
-cd examples/consumer && pnpm exec cikick check`;
+const cmds = `npm install --save-dev @cikick/cli @cikick/core @cikick/policies
+npx cikick init
+npx cikick synth
+npx cikick check`;
 ---
 <section id="quickstart" class="sec sec-alt" aria-labelledby="qs-title">
   <div class="wrap qs">
     <div>
       <p class="eyebrow">Quickstart</p>
-      <h2 id="qs-title">Build it from source, check a real consumer.</h2>
+      <h2 id="qs-title">Install from npm, synth your first workflow.</h2>
       <p class="sec-lede">
-        This clones the cikick monorepo, builds every package from source, then runs <code>cikick check</code> on
-        <code>examples/consumer</code>: a repo that uses a shared package, with its generated <code>ci.yml</code> and
-        <code>cikick.lock.json</code> committed. The check verifies they match the config, offline.
-      </p>
-      <p class="note">
-        cikick is pre-release (0.1.0) and its packages are not yet published to a registry, so there is no <code>npm install</code> yet.
-        The guide covers wiring it into your own repo.
+        Install the CLI, core and the security baseline from npm, scaffold a <code>cikick.config.ts</code>, then
+        <code>cikick synth</code> writes pinned <code>.github/workflows/*.yml</code> and <code>cikick.lock.json</code>.
+        <code>cikick check</code> verifies them in CI, offline.
       </p>
       <div class="cta-row">
         <a class="btn" href={`${base}/docs/guides/quickstart/`}>Quickstart guide</a>
