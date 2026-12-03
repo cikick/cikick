@@ -215,6 +215,11 @@ export class Job extends Construct {
     return new Step(this, `step-${this.stepCount++}`, step);
   }
 
+  /** Add several steps in order: `job.addSteps(a, b)` or `job.addSteps(...list)`. */
+  addSteps(...steps: StepProps[]): Step[] {
+    return steps.map((s) => this.addStep(s));
+  }
+
   /** Remote action / reusable workflow refs used by this job. */
   actionRefs(): ActionRef[] {
     const refs: ActionRef[] = [];

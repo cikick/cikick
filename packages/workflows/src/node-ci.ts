@@ -152,21 +152,22 @@ export class NodeCi extends Construct {
       });
       this.jobs[jobId] = job;
       const isFirst = (first ??= job) === job;
-      for (const s of toolchainSteps({
-        packageManager: pm,
-        nodeVersion: props.nodeVersion ?? 22,
-        fetchDepth: props.fetchDepth,
-        auth,
-        installStepName: props.installStepName,
-      }))
-        job.addStep(s);
+      job.addSteps(
+        ...toolchainSteps({
+          packageManager: pm,
+          nodeVersion: props.nodeVersion ?? 22,
+          fetchDepth: props.fetchDepth,
+          auth,
+          installStepName: props.installStepName,
+        }),
+      );
       const cwd = spec.workingDirectory ?? props.workingDirectory;
       for (const [name, cmd] of Object.entries(spec.commands)) job.addStep({ name, run: cmd, workingDirectory: cwd });
       if (check !== false && isFirst)
         job.addStep({ name: 'cikick check', run: check === true ? 'npx cikick check' : check, workingDirectory: cwd });
       for (const a of spec.artifacts ?? [])
         job.addStep({ uses: 'actions/upload-artifact@v7', with: { name: a.name, path: a.path } });
-      if (!props.jobs) for (const s of props.extraSteps ?? []) job.addStep(s);
+      if (!props.jobs) job.addSteps(...(props.extraSteps ?? []));
     }
     this.job = first!;
   }
