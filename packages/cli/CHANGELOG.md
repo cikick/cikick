@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.1](https://github.com/cikick/cikick/compare/cli-v0.7.0...cli-v0.7.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.8.0
+
 ## [0.7.0](https://github.com/cikick/cikick/compare/cli-v0.6.0...cli-v0.7.0) (2026-11-22)
 
 

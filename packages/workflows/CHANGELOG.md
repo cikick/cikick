@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.0](https://github.com/cikick/cikick/compare/workflows-v0.9.0...workflows-v0.10.0) (2026-12-03)
+
+
+### Features
+
+* **core:** add Job.addSteps for adding several steps at once ([#13](https://github.com/cikick/cikick/issues/13)) ([04f8431](https://github.com/cikick/cikick/commit/04f84315ba79bea20eb0cf2d2e31dbeb5ff6718a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.8.0
+  * devDependencies
+    * @cikick/policies bumped to 0.7.2
+
 ## [0.9.0](https://github.com/cikick/cikick/compare/workflows-v0.8.0...workflows-v0.9.0) (2026-11-22)
 
 
