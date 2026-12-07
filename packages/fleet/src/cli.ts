@@ -5,7 +5,7 @@ import { createClient, type GitHubClient } from './client.js';
 import { loadConfig, loadConfigOrEmpty, saveConfig } from './config.js';
 import { inventory } from './inventory.js';
 import { writeHtmlReport } from './report.js';
-import { DEFAULT_MAX_AGE_DAYS, needsAttention, rotateSecret, secretsReport } from './secrets.js';
+import { DEFAULT_MAX_AGE_DAYS, needsAttention, rotateSecret, rotationSteps, secretsReport } from './secrets.js';
 import { applyChosen, listAdminRepos, selectNonInteractive } from './select.js';
 import { resolveTargets } from './selection.js';
 import { settingsApply, settingsDiff } from './settings.js';
@@ -146,6 +146,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
       out(
         `${c(r.status.padEnd(15))} ${r.repo}  ${r.scope === 'env' ? `env:${r.environment}/` : ''}${r.name}  ${r.ageDays !== undefined ? `${r.ageDays}d (max ${r.maxAgeDays})` : ''}`,
       );
+      if (r.rotation && needsAttention(r)) for (const [i, s] of r.rotation.entries()) out(pc.dim(`    ${i + 1}. ${s}`));
     }
     for (const e of rep.errors) out(pc.red(`error ${e.repo}: ${e.error}`));
     if (rep.rows.some(needsAttention)) process.exitCode = 1;
@@ -172,7 +173,14 @@ export function buildProgram(deps: CliDeps = {}): Command {
       if (!value) throw new Error('No value on stdin');
     }
     const res = await rotateSecret(client(), ts, { name, environment: o.env, value, dryRun: !o.yes });
-    if (!o.yes) out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
+    if (!o.yes) {
+      const steps = rotationSteps(loadConfig(cfgPath()), ts, name, o.env);
+      if (steps) {
+        out(pc.bold(`Rotation steps for ${name}:`));
+        for (const [i, s] of steps.entries()) out(`  ${i + 1}. ${s}`);
+      }
+      out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
+    }
     for (const r of res)
       out(
         `${r.status.padEnd(8)} ${r.repo} ${r.environment ? `env:${r.environment}/` : ''}${r.name}${r.error ? ` (${r.error})` : ''}`,

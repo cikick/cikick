@@ -16,6 +16,8 @@ export interface SecretRow {
   updatedAt?: string;
   ageDays?: number;
   maxAgeDays?: number;
+  /** Rotation steps from the matching policy, if any. */
+  rotation?: string[];
   status: SecretStatus;
 }
 
@@ -96,6 +98,7 @@ export async function secretsReport(
         scope: p.scope,
         environment: p.environment,
         maxAgeDays: p.maxAgeDays,
+        ...(p.rotation ? { rotation: p.rotation } : {}),
       } as const;
       if (!hit) {
         rows.push({ ...base, status: 'missing' });
@@ -121,6 +124,22 @@ export async function secretsReport(
     }
   }
   return { now: now.toISOString(), rows, errors };
+}
+
+/** Rotation steps of the first policy matching this secret (name, scope/environment) for any of the targets. */
+export function rotationSteps(
+  config: FleetConfig,
+  targets: string[],
+  name: string,
+  environment?: string,
+): string[] | undefined {
+  return (config.secretPolicies ?? []).find(
+    (p) =>
+      p.rotation &&
+      p.name === name &&
+      (environment ? p.scope === 'env' && p.environment === environment : p.scope === 'repo') &&
+      policyTargets(config, p, targets).length,
+  )?.rotation;
 }
 
 /** Rows needing attention (stale/missing/untracked-stale). */

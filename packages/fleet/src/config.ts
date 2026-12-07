@@ -72,6 +72,11 @@ function validateSecretPolicy(
   if (p.scope === 'env' && (typeof p.environment !== 'string' || !p.environment))
     fail(`${at}.environment`, 'required when scope is "env"');
   if (typeof p.maxAgeDays !== 'number' || !(p.maxAgeDays > 0)) fail(`${at}.maxAgeDays`, 'expected positive number');
+  if (
+    p.rotation !== undefined &&
+    (!Array.isArray(p.rotation) || !p.rotation.length || p.rotation.some((s) => typeof s !== 'string' || !s))
+  )
+    fail(`${at}.rotation`, 'expected non-empty array of non-empty strings');
   if (p.repos !== undefined) {
     for (const r of repoList(p.repos, `${at}.repos`))
       if (!config.repos.includes(r)) fail(`${at}.repos`, `${r} is not in "repos"`);

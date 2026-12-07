@@ -34,18 +34,19 @@ Validation errors: `settingsPolicy: expected an object`; `settingsPolicy.<key>: 
 
 ## secretPolicies[]
 
-| Key           | Type                | Required                | Description                                                            |
-| ------------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
-| `name`        | `string`            | yes                     | Secret name. Non-empty.                                                |
-| `scope`       | `"repo"` \| `"env"` | yes                     | Repository or environment secret.                                      |
-| `environment` | `string`            | when `scope` is `"env"` | Environment name. Non-empty.                                           |
-| `maxAgeDays`  | `number`            | yes                     | Maximum age in days; must be a positive number.                        |
-| `repos`       | `string[]`          | no                      | Restrict the policy to these repos; each must be in top-level `repos`. |
-| `group`       | `string`            | no                      | Restrict the policy to this group; must exist in `groups`.             |
+| Key           | Type                | Required                | Description                                                                                                                                                |
+| ------------- | ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `string`            | yes                     | Secret name. Non-empty.                                                                                                                                    |
+| `scope`       | `"repo"` \| `"env"` | yes                     | Repository or environment secret.                                                                                                                          |
+| `environment` | `string`            | when `scope` is `"env"` | Environment name. Non-empty.                                                                                                                               |
+| `maxAgeDays`  | `number`            | yes                     | Maximum age in days; must be a positive number.                                                                                                            |
+| `rotation`    | `string[]`          | no                      | Ordered how-to-rotate steps, shown by `secrets report` (for rows needing attention), `secrets rotate` dry runs and the HTML report. Never put values here. |
+| `repos`       | `string[]`          | no                      | Restrict the policy to these repos; each must be in top-level `repos`.                                                                                     |
+| `group`       | `string`            | no                      | Restrict the policy to this group; must exist in `groups`.                                                                                                 |
 
 With neither `repos` nor `group` the policy applies to every selected repo. If both are given, `repos` narrows the group. The `--repos`/`--group` CLI options narrow further.
 
-Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty string`; `.scope: expected one of repo, env`; `.environment: required when scope is "env"`; `.maxAgeDays: expected positive number`; `.repos: <r> is not in "repos"` (and `expected "owner/repo"` for malformed entries); `.group: unknown group "<g>"`. For `groups`: `groups.<g>: <r> is not in "repos"`; `groups: expected an object of name -> repo[]`. `secretPolicies: expected an array`; the root must be an object (`$: expected an object`).
+Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty string`; `.scope: expected one of repo, env`; `.environment: required when scope is "env"`; `.maxAgeDays: expected positive number`; `.rotation: expected non-empty array of non-empty strings`; `.repos: <r> is not in "repos"` (and `expected "owner/repo"` for malformed entries); `.group: unknown group "<g>"`. For `groups`: `groups.<g>: <r> is not in "repos"`; `groups: expected an object of name -> repo[]`. `secretPolicies: expected an array`; the root must be an object (`$: expected an object`).
 
 ## Constants
 
@@ -75,7 +76,16 @@ Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty 
     "requireRuleset": { "branch": "main" }
   },
   "secretPolicies": [
-    { "name": "NPM_TOKEN", "scope": "repo", "maxAgeDays": 90, "group": "libs" },
+    {
+      "name": "NPM_TOKEN",
+      "scope": "repo",
+      "maxAgeDays": 90,
+      "group": "libs",
+      "rotation": [
+        "npmjs.com → Access Tokens → Generate a granular token (publish, @acme scope, 90-day expiry)",
+        "printf %s \"$TOKEN\" | cikick-fleet secrets rotate NPM_TOKEN --group libs --value-from-stdin --yes"
+      ]
+    },
     { "name": "DEPLOY_KEY", "scope": "env", "environment": "production", "maxAgeDays": 90, "repos": ["acme/api"] }
   ]
 }
@@ -140,6 +150,7 @@ The package root re-exports everything below.
 | `secretsReport(client, config, targets, { now?, maxAgeDays? }): Promise<SecretsReport>`                      | Staleness report.                               |
 | `listRepoSecrets(client, full)`, `policyTargets(config, policy, targets)`                                    | Helpers.                                        |
 | `needsAttention(row: SecretRow): boolean`                                                                    | True for `stale`, `missing`, `untracked-stale`. |
+| `rotationSteps(config, targets, name, environment?): string[] \| undefined`                                  | Rotation steps of the matching secret policy.   |
 | `rotateSecret(client, targets, { name, environment?, value, dryRun }): Promise<RotateResult[]>`              | Seal and PUT; value never returned.             |
 | `sealSecret(publicKeyB64: string, value: string): Promise<string>`                                           | libsodium sealed-box encryption, base64.        |
 | `writeHtmlReport(client, config, targets, out: string, { now? }?): Promise<FleetReportData>`                 | Build the report and write the HTML file.       |

@@ -17,6 +17,7 @@ import {
   analyzeWorkflow,
   settingsDiff,
   settingsApply,
+  rotationSteps,
   secretsReport,
   rotateSecret,
   writeHtmlReport,
@@ -180,7 +181,7 @@ describe('secrets', () => {
   const cfg: FleetConfig = {
     repos: ['acme/a', 'acme/b'],
     secretPolicies: [
-      { name: 'NPM_TOKEN', scope: 'repo', maxAgeDays: 90 },
+      { name: 'NPM_TOKEN', scope: 'repo', maxAgeDays: 90, rotation: ['Create a granular npm token', 'Rotate'] },
       { name: 'DEPLOY_KEY', scope: 'env', environment: 'prod', maxAgeDays: 30, repos: ['acme/a'] },
       { name: 'MISSING_ONE', scope: 'repo', maxAgeDays: 10, repos: ['acme/b'] },
     ],
@@ -211,6 +212,15 @@ describe('secrets', () => {
     expect(st('acme/b', 'MISSING_ONE')).toBe('missing');
     expect(st('acme/b', 'FRESH')).toBe('untracked');
     expect(rep.rows.find((r) => r.name === 'DEPLOY_KEY')).toMatchObject({ environment: 'prod', ageDays: 92 });
+    expect(rep.rows.find((r) => r.repo === 'acme/b' && r.name === 'NPM_TOKEN')?.rotation).toHaveLength(2);
+    expect(rotationSteps(cfg, ['acme/a'], 'NPM_TOKEN')).toEqual(['Create a granular npm token', 'Rotate']);
+    expect(rotationSteps(cfg, ['acme/a'], 'NPM_TOKEN', 'prod')).toBeUndefined();
+  });
+
+  it('validates rotation', () => {
+    expect(() =>
+      validateConfig({ repos: ['a/b'], secretPolicies: [{ name: 'X', scope: 'repo', maxAgeDays: 1, rotation: [] }] }),
+    ).toThrow(/rotation/);
   });
 
   it('rotate seals decryptably; dry-run does not PUT', async () => {

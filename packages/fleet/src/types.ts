@@ -15,6 +15,8 @@ export interface SecretPolicy {
   scope: 'repo' | 'env';
   environment?: string;
   maxAgeDays: number;
+  /** Ordered human steps to rotate this secret (e.g. create a PAT, authorize SSO for the org). Never put secret values here. */
+  rotation?: string[];
   repos?: string[];
   group?: string;
 }
