@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/cikick/cikick/compare/core-v0.7.0...core-v0.8.0) (2026-12-08)
+
+
+### Features
+
+* **core:** add Job.addSteps for adding several steps at once ([#13](https://github.com/cikick/cikick/issues/13)) ([04f8431](https://github.com/cikick/cikick/commit/04f84315ba79bea20eb0cf2d2e31dbeb5ff6718a))
+
 ## [0.7.0](https://github.com/cikick/cikick/compare/core-v0.6.0...core-v0.7.0) (2026-11-22)
 
 

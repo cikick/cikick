@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/cikick/cikick/compare/fleet-v0.6.1...fleet-v0.7.0) (2026-12-08)
+
+
+### Features
+
+* **fleet:** add rotation instructions to secret policies ([#15](https://github.com/cikick/cikick/issues/15)) ([4ad476a](https://github.com/cikick/cikick/commit/4ad476aa9580c0f2bbd0461753ca7e25cc8281ea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.8.0
+
 ## [0.6.1](https://github.com/cikick/cikick/compare/fleet-v0.6.0...fleet-v0.6.1) (2026-11-22)
 
 
