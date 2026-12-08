@@ -3,7 +3,7 @@ title: cikick-fleet CLI
 description: Reference for the cikick-fleet binary - select, inventory, settings, secrets and report commands, options, dry-run behaviour, exit codes and status vocabularies.
 ---
 
-`cikick-fleet` is provided by `@cikick/fleet`. It operates only on the repositories you have selected in `fleet.json`; every command resolves its targets through that selection and refuses anything outside it. See [Fleet](/cikick/docs/concepts/fleet/), [Fleet setup](/cikick/docs/guides/fleet-setup/) and the [fleet.json schema](/cikick/docs/reference/fleet-config/).
+`cikick-fleet` is provided by `@cikick/fleet`. It operates only on the repositories you have selected in `cikick.fleet.json`; every command resolves its targets through that selection and refuses anything outside it. See [Fleet](/cikick/docs/concepts/fleet/), [Fleet setup](/cikick/docs/guides/fleet-setup/) and the [cikick.fleet.json schema](/cikick/docs/reference/fleet-config/).
 
 ```text
 cikick-fleet [-c, --config <path>] <command> [options]
@@ -11,15 +11,15 @@ cikick-fleet [-c, --config <path>] <command> [options]
 
 ## Global option
 
-| Option                | Default      | Description                                                |
-| --------------------- | ------------ | ---------------------------------------------------------- |
-| `-c, --config <path>` | `fleet.json` | Path to the fleet config. Must come before the subcommand. |
+| Option                | Default                                     | Description                                                |
+| --------------------- | ------------------------------------------- | ---------------------------------------------------------- |
+| `-c, --config <path>` | `cikick.fleet.ts`, else `cikick.fleet.json` | Path to the fleet config. Must come before the subcommand. |
 
 ## Commands
 
 | Command                 | Purpose                                                       | Mutates                  | Dry-run default       |
 | ----------------------- | ------------------------------------------------------------- | ------------------------ | --------------------- |
-| `select`                | Choose the repositories the fleet operates on                 | `fleet.json`             | n/a                   |
+| `select`                | Choose the repositories the fleet operates on                 | `cikick.fleet.json`      | n/a                   |
 | `inventory`             | Lockfile adoption, workflows, unpinned refs, package versions | Nothing                  | n/a                   |
 | `settings diff`         | Show drift against `settingsPolicy`                           | Nothing                  | n/a                   |
 | `settings apply`        | Apply `settingsPolicy`                                        | Repo Actions settings    | Yes; `--yes` to write |
@@ -53,7 +53,7 @@ Command-specific `1`: `settings apply` when any action has an error; `secrets re
 | Option               | Description                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------ |
 | `--repos <names...>` | Narrow to these `owner/repo` names. Variadic; comma-separated values are also split. |
-| `--group <name>`     | Narrow to a group defined in `fleet.json`.                                           |
+| `--group <name>`     | Narrow to a group defined in `cikick.fleet.json`.                                    |
 
 Resolution (`resolveTargets`): start with all `repos`; `--group` replaces that with the group's members; `--repos` then intersects. Any named repo (or group member) not in `repos` throws `NotSelectedError` (`Refusing to operate on repositories not in the fleet selection: ... Add them with "cikick-fleet select --add".`). An unknown group throws `Unknown group "<name>"`. Narrowing can never widen beyond the selection.
 
@@ -71,10 +71,10 @@ cikick-fleet select [--owner <owner>] [--filter <glob>] [--add <repos...>] [--re
 | `--remove <repos...>` | none    | Remove repos non-interactively. Also removed from every group.                                                                                                                             |
 | `--group <name>`      | none    | With `--add`: also add the repos to this group. Interactive: edit this group's membership instead of the whole selection.                                                                  |
 
-If `fleet.json` does not exist it starts from an empty selection. With `--add` or `--remove` the change is applied directly. Otherwise it lists repositories on which you have admin (`GET /user/repos`, affiliations owner, collaborator, organization_member) and shows an interactive checkbox. Previously selected repos hidden by `--owner`/`--filter` are kept, never silently dropped. Groups left empty are removed; group members are kept only if still selected. Writes `fleet.json` (repos sorted, 2-space JSON), preserving `settingsPolicy` and `secretPolicies`.
+If `cikick.fleet.json` does not exist it starts from an empty selection. With `--add` or `--remove` the change is applied directly. Otherwise it lists repositories on which you have admin (`GET /user/repos`, affiliations owner, collaborator, organization_member) and shows an interactive checkbox. Previously selected repos hidden by `--owner`/`--filter` are kept, never silently dropped. Groups left empty are removed; group members are kept only if still selected. Writes `cikick.fleet.json` (repos sorted, 2-space JSON), preserving `settingsPolicy` and `secretPolicies`.
 
 ```text
-Selected 3 repositories in fleet.json
+Selected 3 repositories in cikick.fleet.json
 ```
 
 ## inventory
@@ -108,7 +108,7 @@ cikick packages:
 cikick-fleet settings diff [--repos <names...>] [--group <name>]
 ```
 
-Requires `settingsPolicy` in `fleet.json` (error: `No settingsPolicy defined in fleet config.`). Reads Actions permissions, workflow permissions, selected-actions (only when the repo's `allowedActions` is `selected` and the policy asks about it), and rulesets/branch protection (only if `requireRuleset` is set), then compares only the keys present in the policy.
+Requires `settingsPolicy` in `cikick.fleet.json` (error: `No settingsPolicy defined in fleet config.`). Reads Actions permissions, workflow permissions, selected-actions (only when the repo's `allowedActions` is `selected` and the policy asks about it), and rulesets/branch protection (only if `requireRuleset` is set), then compares only the keys present in the policy.
 
 Per-key status in the data model: `ok`, `drift`, `report`. The CLI prints `ok`, `drift`, and `info` for `report`. Output per key: `<status> <key>: desired <json>, actual <json>`. Keys: `defaultWorkflowPermissions`, `canApprovePullRequestReviews`, `allowedActions`, `selectedActions.githubOwnedAllowed`, `selectedActions.verifiedAllowed`, `selectedActions.patternsAllowed` (set comparison, order-insensitive), and `ruleset(<branch>)`. A read failure prints `error: <message>` after the repo name. Exit code is `0` regardless of drift.
 

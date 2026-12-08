@@ -1,7 +1,16 @@
 import sodium from 'libsodium-wrappers';
 import { errMessage, getOrUndefined, type GitHubClient } from './client.js';
 import { parseRepo, resolveTargets } from './selection.js';
-import type { FleetConfig, SecretPolicy } from './types.js';
+import { sh } from '@cikick/core';
+import type { FleetConfig, Rotation, SecretPolicy } from './types.js';
+
+/** Tagged template for Markdown text: strips the common indentation (and re-indents interpolated multi-line values). */
+export const md = sh;
+
+/** Rotation as display lines: arrays become a numbered list, strings are kept as written. */
+export function formatRotation(r: Rotation): string[] {
+  return typeof r === 'string' ? r.split('\n') : r.map((s, i) => `${i + 1}. ${s}`);
+}
 
 export const DEFAULT_MAX_AGE_DAYS = 180;
 const DAY = 86_400_000;
@@ -17,7 +26,7 @@ export interface SecretRow {
   ageDays?: number;
   maxAgeDays?: number;
   /** Rotation steps from the matching policy, if any. */
-  rotation?: string[];
+  rotation?: Rotation;
   status: SecretStatus;
 }
 
@@ -132,7 +141,7 @@ export function rotationSteps(
   targets: string[],
   name: string,
   environment?: string,
-): string[] | undefined {
+): Rotation | undefined {
   return (config.secretPolicies ?? []).find(
     (p) =>
       p.rotation &&

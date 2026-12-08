@@ -5,13 +5,13 @@ description: cikick-fleet operates on a repository selection you make explicitly
 
 Once dozens of repos use shared workflows, the questions change: which repos have adopted cikick, who is on an old package version, which still have unpinned actions, whose Actions settings drifted, whose deploy key is two years old. `cikick-fleet` answers them over a **list of repositories that you chose**. It never discovers or touches "everything in the org"; a repo that is not in your selection cannot be read or modified by any command.
 
-Setup walkthrough: [Fleet setup guide](/cikick/docs/guides/fleet-setup/). Option lists: [fleet CLI reference](/cikick/docs/reference/cikick-fleet-cli/) and [fleet.json reference](/cikick/docs/reference/fleet-config/).
+Setup walkthrough: [Fleet setup guide](/cikick/docs/guides/fleet-setup/). Option lists: [fleet CLI reference](/cikick/docs/reference/cikick-fleet-cli/) and [cikick.fleet.json reference](/cikick/docs/reference/fleet-config/).
 
 ## The selection
 
-The selection is a JSON file (`fleet.json` by default; `-c, --config <path>` to change it), usually kept in a small private repo of its own:
+The selection is a JSON file (`cikick.fleet.json` by default; `-c, --config <path>` to change it), usually kept in a small private repo of its own:
 
-```json title="fleet.json"
+```json title="cikick.fleet.json"
 {
   "repos": ["acme/api", "acme/web", "acme/infra"],
   "groups": { "backend": ["acme/api", "acme/infra"] },
@@ -90,7 +90,7 @@ Writes a static HTML dashboard of the selection: inventory, package versions, un
 
 - **Organisation-scoped secrets.** Policies and rotation support `repo` and `env` scopes only. `secret()` can declare `org`, but fleet cannot report on or rotate those.
 - **Missing secrets from each repo's cikick manifest.** `secrets report` marks a secret `missing` only relative to `secretPolicies`. It does not read repos' `cikick.config.ts` or the manifest from [`cikick secrets`](/cikick/docs/concepts/secrets/).
-- **`fleet.config.ts`.** Only `fleet.json` is read.
+- **`fleet.config.ts`.** Only `cikick.fleet.json` is read.
 - **Creating or editing rulesets** through `settings apply`: ruleset coverage is reported, not changed.
 - **Action SHAs in use** are not listed per repo; inventory lists the unpinned ones.
 

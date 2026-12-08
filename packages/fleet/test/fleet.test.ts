@@ -18,6 +18,11 @@ import {
   settingsDiff,
   settingsApply,
   rotationSteps,
+  loadConfig,
+  saveConfig,
+  resolveConfigPath,
+  md,
+  formatRotation,
   secretsReport,
   rotateSecret,
   writeHtmlReport,
@@ -275,7 +280,7 @@ describe('secrets', () => {
 describe('cli', () => {
   it('rotate refuses unselected repos and defaults to dry-run', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
-    const file = join(dir, 'fleet.json');
+    const file = join(dir, 'cikick.fleet.json');
     const { writeFileSync } = await import('node:fs');
     writeFileSync(file, JSON.stringify({ repos: ['acme/a'] }));
     const client = mockClient({});
@@ -294,6 +299,33 @@ describe('cli', () => {
     await run(['secrets', 'rotate', 'T', '--value-from-env', 'V']);
     expect(lines.join('\n')).toContain('planned');
     expect(client.calls).toHaveLength(0);
+  });
+});
+
+describe('cikick.fleet.ts', () => {
+  it('loads a TS config, resolves names, refuses to save code, md dedents', async () => {
+    const { writeFileSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
+    const file = join(dir, 'cikick.fleet.ts');
+    writeFileSync(
+      file,
+      `const rotation: string = 'Create a PAT\\nAuthorize it for the org (SSO)';\n` +
+        `export default { repos: ['acme/a'], secretPolicies: [{ name: 'T', scope: 'repo', maxAgeDays: 30, rotation }] };\n`,
+    );
+    const cfg = await loadConfig(file);
+    expect(cfg.secretPolicies?.[0]?.rotation).toBe('Create a PAT\nAuthorize it for the org (SSO)');
+    expect(() => saveConfig(file, cfg)).toThrow(/is code/);
+    expect(resolveConfigPath(undefined, (p) => p === 'cikick.fleet.ts')).toBe('cikick.fleet.ts');
+    expect(resolveConfigPath(undefined, () => false)).toBe('cikick.fleet.json');
+    expect(resolveConfigPath('x.json', () => true)).toBe('x.json');
+    const text = md`
+      1. Create a fine-grained PAT
+         - \`contents: read\`
+      2. Authorize it for the org
+    `;
+    expect(text).toBe('1. Create a fine-grained PAT\n   - `contents: read`\n2. Authorize it for the org');
+    expect(formatRotation(text)).toHaveLength(3);
+    expect(formatRotation(['a', 'b'])).toEqual(['1. a', '2. b']);
   });
 });
 

@@ -51,7 +51,7 @@ export function renderHtmlReport(d: FleetReportData): string {
     .map((r) => {
       const cls =
         r.status === 'ok' ? 'ok' : r.status === 'untracked' ? 'muted' : r.status === 'missing' ? 'bad' : 'warn';
-      return `<tr><td>${esc(r.repo)}</td><td>${esc(r.name)}</td><td>${esc(r.scope === 'env' ? `env:${r.environment}` : 'repo')}</td><td>${esc(r.updatedAt?.slice(0, 10) ?? '—')}</td><td>${r.ageDays ?? '—'}</td><td>${badge(cls, r.status)}</td><td>${r.rotation ? `<details><summary>steps</summary><ol>${r.rotation.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>` : '—'}</td></tr>`;
+      return `<tr><td>${esc(r.repo)}</td><td>${esc(r.name)}</td><td>${esc(r.scope === 'env' ? `env:${r.environment}` : 'repo')}</td><td>${esc(r.updatedAt?.slice(0, 10) ?? '—')}</td><td>${r.ageDays ?? '—'}</td><td>${badge(cls, r.status)}</td><td>${r.rotation ? `<details><summary>steps</summary>${typeof r.rotation === 'string' ? `<pre class="md">${esc(r.rotation)}</pre>` : `<ol>${r.rotation.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`}</details>` : '—'}</td></tr>`;
     })
     .join('\n');
   const setRows = (d.settings ?? [])
@@ -76,6 +76,7 @@ export function renderHtmlReport(d: FleetReportData): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>cikick fleet report</title>
 <style>
+pre.md{white-space:pre-wrap;margin:.4em 0;font:inherit}
 :root{--bg:#fff;--fg:#1f2328;--muted:#656d76;--card:#f6f8fa;--line:#d0d7de;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d;--ok:#3fb950;--warn:#d29922;--bad:#f85149}}
 body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}

@@ -18,7 +18,7 @@ const term = [
     <p class="eyebrow">Fleet</p>
     <h2 id="fleet-title">One command across the repos you chose. Nothing else.</h2>
     <p class="sec-lede">
-      <code>cikick-fleet</code> works from a <code>fleet.json</code> allowlist that <em>you</em> select. It never means "everything in the org".
+      <code>cikick-fleet</code> works from a <code>cikick.fleet.json</code> allowlist that <em>you</em> select. It never means "everything in the org".
       Inventory, settings drift, secret age and rotation all run against that list. Anything outside it is refused.
     </p>
 
@@ -34,7 +34,7 @@ const term = [
     </p>
 
     <ul class="points">
-      <li><b>Explicit selection.</b> <code>cikick-fleet select</code> lists repos you administer; you pick. Commands refuse any repo outside <code>fleet.json</code>.</li>
+      <li><b>Explicit selection.</b> <code>cikick-fleet select</code> lists repos you administer; you pick. Commands refuse any repo outside <code>cikick.fleet.json</code>.</li>
       <li><b>Dry-run by default.</b> <code>settings apply</code> and <code>secrets rotate</code> write nothing without <code>--yes</code>.</li>
       <li><b>Values never printed.</b> Read from an env var or stdin, sealed with libsodium to each repo's public key, then PUT to GitHub.</li>
       <li><b>Access it needs.</b> A token in <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, and admin on each selected repo (<code>select</code> only lists repos where <code>permissions.admin</code> is true).</li>
