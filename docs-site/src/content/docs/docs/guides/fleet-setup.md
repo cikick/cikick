@@ -13,7 +13,7 @@ You will create a dedicated repository for fleet configuration, select the repos
 
 ## 1. Create a repository for fleet config
 
-Fleet configuration is a single `fleet.json` file. Keep it in its own small repository so that changes to the selection, policies and groups are reviewed like code.
+Fleet configuration is a single `cikick.fleet.json` file. Keep it in its own small repository so that changes to the selection, policies and groups are reviewed like code.
 
 ```bash
 mkdir platform-fleet && cd platform-fleet
@@ -22,7 +22,7 @@ npm init -y
 npm install --save-dev @cikick/fleet
 ```
 
-Run the tool from that directory with `npx cikick-fleet ...`. By default it reads and writes `./fleet.json`; use the global option `-c, --config <path>` (before the subcommand) for another path.
+Run the tool from that directory with `npx cikick-fleet ...`. By default it reads and writes `./cikick.fleet.json`; use the global option `-c, --config <path>` (before the subcommand) for another path.
 
 ## 2. Create a token with the right access
 
@@ -50,10 +50,10 @@ export GITHUB_TOKEN=...
 npx cikick-fleet select --owner acme --filter 'svc-*'
 ```
 
-`select` lists the repositories you have admin permission on (sorted by name), optionally narrowed with `--owner <owner>` and `--filter <glob>` (matched case-insensitively against `owner/repo` or the bare repo name; `*` and `?` are supported), and shows a checkbox list with your current selection ticked. When you confirm it writes `fleet.json` and prints:
+`select` lists the repositories you have admin permission on (sorted by name), optionally narrowed with `--owner <owner>` and `--filter <glob>` (matched case-insensitively against `owner/repo` or the bare repo name; `*` and `?` are supported), and shows a checkbox list with your current selection ticked. When you confirm it writes `cikick.fleet.json` and prints:
 
 ```text
-Selected 6 repositories in fleet.json
+Selected 6 repositories in cikick.fleet.json
 ```
 
 Repositories that were already selected but are hidden by `--owner`/`--filter` stay selected; a filter never silently drops them.
@@ -73,11 +73,11 @@ npx cikick-fleet select --remove acme/svc-legacy
 
 Every selected repository must be of the form `owner/repo`.
 
-## 4. Edit `fleet.json`: groups and policies
+## 4. Edit `cikick.fleet.json`: groups and policies
 
 `select` writes `repos` (sorted) and `groups`. Add `settingsPolicy` and `secretPolicies` by hand. A complete example:
 
-```json title="fleet.json"
+```json title="cikick.fleet.json"
 {
   "repos": ["acme/svc-api", "acme/svc-web", "acme/svc-worker", "acme/tools"],
   "groups": {
@@ -121,13 +121,13 @@ The file is validated on every command. Rules (from the config loader):
 Every command except `select` accepts `--repos <names...>` (selected repos) and `--group <name>` to narrow further. They can be combined (intersection).
 
 :::note[Nothing outside the selection is touched]
-Targets are always computed from `fleet.json`'s `repos`. Asking for a repository that is not selected, or for a group containing one, fails before any API call with:
+Targets are always computed from `cikick.fleet.json`'s `repos`. Asking for a repository that is not selected, or for a group containing one, fails before any API call with:
 
 ```text
 Refusing to operate on repositories not in the fleet selection: acme/other. Add them with "cikick-fleet select --add".
 ```
 
-(`NotSelectedError`.) The only way to widen the scope is to change the selection with `select`, which is a reviewable change to `fleet.json`. There is no "all repositories in the organisation" mode.
+(`NotSelectedError`.) The only way to widen the scope is to change the selection with `select`, which is a reviewable change to `cikick.fleet.json`. There is no "all repositories in the organisation" mode.
 :::
 
 ## 5. Inventory
@@ -196,7 +196,7 @@ Details to know:
 - `apply` manages allowed actions, default workflow permissions, can-approve-PR-reviews and selected-actions. It never creates or changes rulesets.
 - When setting `allowedActions`, `apply` sends `enabled: true` as well.
 - Selected-actions details are only read when the repository's `allowedActions` is `selected`. Set `allowedActions: "selected"` alongside `selectedActions` in the policy; `apply` writes `allowedActions` first.
-- `settings diff` and `settings apply` require a `settingsPolicy` in `fleet.json` (`No settingsPolicy defined in fleet config.` otherwise).
+- `settings diff` and `settings apply` require a `settingsPolicy` in `cikick.fleet.json` (`No settingsPolicy defined in fleet config.` otherwise).
 
 ## 7. Secret age report
 
@@ -300,9 +300,9 @@ The static page combines the inventory, secret report and (when `settingsPolicy`
 
 ## Troubleshooting
 
-**`Cannot read fleet config at fleet.json. Run "cikick-fleet select" to create one.`** You are in the wrong directory, or have not run `select`. Use `-c <path>` to point elsewhere.
+**`Cannot read fleet config at cikick.fleet.json. Run "cikick-fleet select" to create one.`** You are in the wrong directory, or have not run `select`. Use `-c <path>` to point elsewhere.
 
-**`Unknown group "x"`.** The group is not in `fleet.json` `groups`.
+**`Unknown group "x"`.** The group is not in `cikick.fleet.json` `groups`.
 
 **Repository missing from the interactive list.** Only repositories where `permissions.admin` is true for your token's user appear; check `--owner`/`--filter`.
 

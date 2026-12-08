@@ -51,7 +51,7 @@ export function renderHtmlReport(d: FleetReportData): string {
     .map((r) => {
       const cls =
         r.status === 'ok' ? 'ok' : r.status === 'untracked' ? 'muted' : r.status === 'missing' ? 'bad' : 'warn';
-      return `<tr><td>${esc(r.repo)}</td><td>${esc(r.name)}</td><td>${esc(r.scope === 'env' ? `env:${r.environment}` : 'repo')}</td><td>${esc(r.updatedAt?.slice(0, 10) ?? '—')}</td><td>${r.ageDays ?? '—'}</td><td>${badge(cls, r.status)}</td></tr>`;
+      return `<tr><td>${esc(r.repo)}</td><td>${esc(r.name)}</td><td>${esc(r.scope === 'env' ? `env:${r.environment}` : 'repo')}</td><td>${esc(r.updatedAt?.slice(0, 10) ?? '—')}</td><td>${r.ageDays ?? '—'}</td><td>${badge(cls, r.status)}</td><td>${r.rotation ? `<details><summary>steps</summary>${typeof r.rotation === 'string' ? `<pre class="md">${esc(r.rotation)}</pre>` : `<ol>${r.rotation.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`}</details>` : '—'}</td></tr>`;
     })
     .join('\n');
   const setRows = (d.settings ?? [])
@@ -76,6 +76,7 @@ export function renderHtmlReport(d: FleetReportData): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>cikick fleet report</title>
 <style>
+pre.md{white-space:pre-wrap;margin:.4em 0;font:inherit}
 :root{--bg:#fff;--fg:#1f2328;--muted:#656d76;--card:#f6f8fa;--line:#d0d7de;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d;--ok:#3fb950;--warn:#d29922;--bad:#f85149}}
 body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
@@ -102,8 +103,8 @@ ${invRows}</table></div>
 <h2>Package versions</h2><div class="wrap"><table><tr><th>Package</th><th>Max seen</th><th>Versions (repos)</th><th>Status</th></tr>
 ${pkgRows || '<tr><td colspan="4" class="sub">No cikick packages found.</td></tr>'}</table></div>
 ${unpinnedList ? `<h2>Unpinned action references</h2><div class="wrap"><table><tr><th>Repository</th><th>Workflow</th><th>Reference</th></tr>\n${unpinnedList}</table></div>` : ''}
-<h2>Secrets</h2><div class="wrap"><table><tr><th>Repository</th><th>Name</th><th>Scope</th><th>Updated</th><th>Age (days)</th><th>Status</th></tr>
-${secRows || '<tr><td colspan="6" class="sub">No secrets.</td></tr>'}</table></div>
+<h2>Secrets</h2><div class="wrap"><table><tr><th>Repository</th><th>Name</th><th>Scope</th><th>Updated</th><th>Age (days)</th><th>Status</th><th>How to rotate</th></tr>
+${secRows || '<tr><td colspan="7" class="sub">No secrets.</td></tr>'}</table></div>
 ${d.secrets.errors.length ? `<p class="bad">${d.secrets.errors.map((e) => esc(`${e.repo}: ${e.error}`)).join('<br>')}</p>` : ''}
 ${d.settings ? `<h2>Settings</h2><div class="wrap"><table><tr><th>Repository</th><th>Setting</th><th>Desired</th><th>Actual</th><th>Status</th></tr>\n${setRows || '<tr><td colspan="5" class="sub">No differences.</td></tr>'}</table></div>` : ''}
 </body></html>

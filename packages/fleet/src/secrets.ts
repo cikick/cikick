@@ -1,7 +1,16 @@
 import sodium from 'libsodium-wrappers';
 import { errMessage, getOrUndefined, type GitHubClient } from './client.js';
 import { parseRepo, resolveTargets } from './selection.js';
-import type { FleetConfig, SecretPolicy } from './types.js';
+import { sh } from '@cikick/core';
+import type { FleetConfig, Rotation, SecretPolicy } from './types.js';
+
+/** Tagged template for Markdown text: strips the common indentation (and re-indents interpolated multi-line values). */
+export const md = sh;
+
+/** Rotation as display lines: arrays become a numbered list, strings are kept as written. */
+export function formatRotation(r: Rotation): string[] {
+  return typeof r === 'string' ? r.split('\n') : r.map((s, i) => `${i + 1}. ${s}`);
+}
 
 export const DEFAULT_MAX_AGE_DAYS = 180;
 const DAY = 86_400_000;
@@ -16,6 +25,8 @@ export interface SecretRow {
   updatedAt?: string;
   ageDays?: number;
   maxAgeDays?: number;
+  /** Rotation steps from the matching policy, if any. */
+  rotation?: Rotation;
   status: SecretStatus;
 }
 
@@ -96,6 +107,7 @@ export async function secretsReport(
         scope: p.scope,
         environment: p.environment,
         maxAgeDays: p.maxAgeDays,
+        ...(p.rotation ? { rotation: p.rotation } : {}),
       } as const;
       if (!hit) {
         rows.push({ ...base, status: 'missing' });
@@ -121,6 +133,22 @@ export async function secretsReport(
     }
   }
   return { now: now.toISOString(), rows, errors };
+}
+
+/** Rotation steps of the first policy matching this secret (name, scope/environment) for any of the targets. */
+export function rotationSteps(
+  config: FleetConfig,
+  targets: string[],
+  name: string,
+  environment?: string,
+): Rotation | undefined {
+  return (config.secretPolicies ?? []).find(
+    (p) =>
+      p.rotation &&
+      p.name === name &&
+      (environment ? p.scope === 'env' && p.environment === environment : p.scope === 'repo') &&
+      policyTargets(config, p, targets).length,
+  )?.rotation;
 }
 
 /** Rows needing attention (stale/missing/untracked-stale). */

@@ -68,11 +68,11 @@ env: { DEPLOY_KEY: secret(app, 'DEPLOY_KEY', { scope: 'env', environment: 'produ
 The manifest and fleet policies are **separate** things, and nothing connects them automatically:
 
 - `cikick-fleet` does not read `cikick secrets` output, `SecretDecl`s, or any repo's `cikick.config.ts`. It never runs your config.
-- Age tracking in fleet comes from `secretPolicies` in `fleet.json`, each with its own `name`, `scope`, optional `environment`, and `maxAgeDays`. `cikick-fleet secrets report` compares GitHub's `updated_at` for each secret against those policies. See [fleet reference](/cikick/docs/reference/fleet-config/).
+- Age tracking in fleet comes from `secretPolicies` in `cikick.fleet.json`, each with its own `name`, `scope`, optional `environment`, and `maxAgeDays`. `cikick-fleet secrets report` compares GitHub's `updated_at` for each secret against those policies. See [fleet reference](/cikick/docs/reference/fleet-config/).
 - A secret that exists in the repo but matches no policy is reported as `untracked` (or `untracked-stale` past a default age, 180 days unless `--max-age` is given).
-- A secret that a policy names but the repo lacks is reported as `missing`. "Missing" means missing relative to `fleet.json`, not relative to what the repo's workflows reference.
+- A secret that a policy names but the repo lacks is reported as `missing`. "Missing" means missing relative to `cikick.fleet.json`, not relative to what the repo's workflows reference.
 
-So `maxAgeDays` in `secret()` is documentation and a machine-readable manifest today. If you want fleet to enforce the same limit, repeat it in `secretPolicies`. You can generate `fleet.json` policies from the `--json` output with your own script, since the shapes are close (`name`, `scope`, `environment`, `maxAgeDays`).
+So `maxAgeDays` in `secret()` is documentation and a machine-readable manifest today. If you want fleet to enforce the same limit, repeat it in `secretPolicies`. You can generate `cikick.fleet.json` policies from the `--json` output with your own script, since the shapes are close (`name`, `scope`, `environment`, `maxAgeDays`).
 
 :::caution
 The fleet policy accepts only `repo` and `env` scopes. `scope: 'org'` can be declared with `secret()` and shows in the manifest, but fleet cannot report on or rotate organisation secrets. See [Fleet](/cikick/docs/concepts/fleet/).

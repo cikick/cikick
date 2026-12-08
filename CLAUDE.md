@@ -73,7 +73,7 @@ cd examples/consumer && npx cikick synth && npx cikick check
 ## Known gaps / planned
 
 - Fleet has never been run against real GitHub; it is only tested with mocked Octokit.
-- `cikick-fleet secrets report` only uses `fleet.json` `secretPolicies`; it does not read each repo's cikick secrets manifest (PLAN.md describes this as intended).
+- `cikick-fleet secrets report` only uses `cikick.fleet.json` `secretPolicies`; it does not read each repo's cikick secrets manifest (PLAN.md describes this as intended).
 - `cikick gen action` (typed action wrappers) is not built.
 - This repo's workflows are generated from the root `cikick.config.ts`; never hand-write them. Run the root CLI with `pnpm cikick synth|check` (the workspace bin isn't linked before build).
 - npm scope `@cikick` has old versions (core ≤0.4.0, cli ≤0.5.0, actions-common 0.3.0). Packages are baselined at 0.5.0 so the first release-please release is 0.6.0; deprecate the old versions (and `@cikick/actions-common`) afterwards.

@@ -2,10 +2,17 @@ import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import pc from 'picocolors';
 import { createClient, type GitHubClient } from './client.js';
-import { loadConfig, loadConfigOrEmpty, saveConfig } from './config.js';
+import { loadConfig, loadConfigOrEmpty, resolveConfigPath, saveConfig } from './config.js';
 import { inventory } from './inventory.js';
 import { writeHtmlReport } from './report.js';
-import { DEFAULT_MAX_AGE_DAYS, needsAttention, rotateSecret, secretsReport } from './secrets.js';
+import {
+  DEFAULT_MAX_AGE_DAYS,
+  needsAttention,
+  formatRotation,
+  rotateSecret,
+  rotationSteps,
+  secretsReport,
+} from './secrets.js';
 import { applyChosen, listAdminRepos, selectNonInteractive } from './select.js';
 import { resolveTargets } from './selection.js';
 import { settingsApply, settingsDiff } from './settings.js';
@@ -33,27 +40,29 @@ export function buildProgram(deps: CliDeps = {}): Command {
   const program = new Command('cikick-fleet').description(
     'Fleet control plane for a user-selected set of repositories',
   );
-  program.option('-c, --config <path>', 'path to fleet.json', 'fleet.json');
-  const cfgPath = () => program.opts().config as string;
+  program.option('-c, --config <path>', 'fleet config (default: cikick.fleet.ts, else cikick.fleet.json)');
+  const cfgPath = () => resolveConfigPath(program.opts().config as string | undefined);
   const narrow = (c: Command) =>
     c
       .option('--repos <names...>', 'narrow to these selected repos (owner/repo)')
       .option('--group <name>', 'narrow to a group');
-  const targets = (o: { repos?: string[]; group?: string }) => {
+  const targets = async (o: { repos?: string[]; group?: string }) => {
     const repos = o.repos?.flatMap((r) => r.split(',')).filter(Boolean);
-    return resolveTargets(loadConfig(cfgPath()), { repos, group: o.group });
+    return resolveTargets(await loadConfig(cfgPath()), { repos, group: o.group });
   };
 
   program
     .command('select')
-    .description('choose the repositories the fleet operates on (writes fleet.json)')
+    .description('choose the repositories the fleet operates on (writes cikick.fleet.json)')
     .option('--owner <owner>', 'only list repos of this owner')
     .option('--filter <glob>', 'only list repos matching this glob')
     .option('--add <repos...>', 'add repos non-interactively', list)
     .option('--remove <repos...>', 'remove repos non-interactively', list)
     .option('--group <name>', 'also assign to / edit this group')
     .action(async (o) => {
-      const cfg = loadConfigOrEmpty(cfgPath());
+      if (/\.[mc]?[jt]s$/.test(cfgPath()))
+        throw new Error(`${cfgPath()} is code: edit "repos"/"groups" there by hand; select only writes JSON configs.`);
+      const cfg = await loadConfigOrEmpty(cfgPath());
       let next;
       if (o.add || o.remove) {
         next = await selectNonInteractive(client(), cfg, { add: o.add, remove: o.remove, group: o.group });
@@ -82,7 +91,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
   narrow(
     program.command('inventory').description('lock files, workflows, unpinned actions').option('--json', 'JSON output'),
   ).action(async (o) => {
-    const res = await inventory(client(), targets(o));
+    const res = await inventory(client(), await targets(o));
     if (o.json) return out(JSON.stringify(res, null, 2));
     for (const r of res.repos) {
       const state = r.error ? pc.red(`error: ${r.error}`) : r.adopted ? pc.green('adopted') : pc.dim('not adopted');
@@ -105,8 +114,8 @@ export function buildProgram(deps: CliDeps = {}): Command {
 
   const settings = program.command('settings').description('settings drift against settingsPolicy');
   narrow(settings.command('diff').description('show drift')).action(async (o) => {
-    const cfg = loadConfig(cfgPath());
-    for (const r of await settingsDiff(client(), targets(o), cfg.settingsPolicy)) {
+    const cfg = await loadConfig(cfgPath());
+    for (const r of await settingsDiff(client(), await targets(o), cfg.settingsPolicy)) {
       out(pc.bold(r.repo) + (r.error ? pc.red(`  error: ${r.error}`) : ''));
       for (const d of r.diffs) {
         const mark =
@@ -118,8 +127,8 @@ export function buildProgram(deps: CliDeps = {}): Command {
   narrow(
     settings.command('apply').description('apply policy (dry-run unless --yes)').option('--yes', 'actually apply'),
   ).action(async (o) => {
-    const cfg = loadConfig(cfgPath());
-    const res = await settingsApply(client(), targets(o), cfg.settingsPolicy, { dryRun: !o.yes });
+    const cfg = await loadConfig(cfgPath());
+    const res = await settingsApply(client(), await targets(o), cfg.settingsPolicy, { dryRun: !o.yes });
     if (res.dryRun) out(pc.dim('Dry run: nothing changed. Re-run with --yes to apply.'));
     for (const a of res.actions)
       out(
@@ -138,7 +147,9 @@ export function buildProgram(deps: CliDeps = {}): Command {
       .option('--json', 'JSON output')
       .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS)),
   ).action(async (o) => {
-    const rep = await secretsReport(client(), loadConfig(cfgPath()), targets(o), { maxAgeDays: Number(o.maxAge) });
+    const rep = await secretsReport(client(), await loadConfig(cfgPath()), await targets(o), {
+      maxAgeDays: Number(o.maxAge),
+    });
     if (o.json) return out(JSON.stringify(rep, null, 2));
     for (const r of rep.rows) {
       const c =
@@ -146,6 +157,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
       out(
         `${c(r.status.padEnd(15))} ${r.repo}  ${r.scope === 'env' ? `env:${r.environment}/` : ''}${r.name}  ${r.ageDays !== undefined ? `${r.ageDays}d (max ${r.maxAgeDays})` : ''}`,
       );
+      if (r.rotation && needsAttention(r)) for (const l of formatRotation(r.rotation)) out(pc.dim(`    ${l}`));
     }
     for (const e of rep.errors) out(pc.red(`error ${e.repo}: ${e.error}`));
     if (rep.rows.some(needsAttention)) process.exitCode = 1;
@@ -161,7 +173,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
   ).action(async (name: string, o) => {
     if (!!o.valueFromEnv === !!o.valueFromStdin)
       throw new Error('Specify exactly one of --value-from-env or --value-from-stdin');
-    const ts = targets(o);
+    const ts = await targets(o);
     let value: string;
     if (o.valueFromEnv) {
       const v = (deps.env ?? process.env)[o.valueFromEnv];
@@ -172,7 +184,14 @@ export function buildProgram(deps: CliDeps = {}): Command {
       if (!value) throw new Error('No value on stdin');
     }
     const res = await rotateSecret(client(), ts, { name, environment: o.env, value, dryRun: !o.yes });
-    if (!o.yes) out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
+    if (!o.yes) {
+      const steps = rotationSteps(await loadConfig(cfgPath()), ts, name, o.env);
+      if (steps) {
+        out(pc.bold(`Rotation steps for ${name}:`));
+        for (const l of formatRotation(steps)) out(`  ${l}`);
+      }
+      out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
+    }
     for (const r of res)
       out(
         `${r.status.padEnd(8)} ${r.repo} ${r.environment ? `env:${r.environment}/` : ''}${r.name}${r.error ? ` (${r.error})` : ''}`,
@@ -186,7 +205,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
       .description('write a static HTML dashboard')
       .requiredOption('--html <file>', 'output file'),
   ).action(async (o) => {
-    await writeHtmlReport(client(), loadConfig(cfgPath()), targets(o), o.html);
+    await writeHtmlReport(client(), await loadConfig(cfgPath()), await targets(o), o.html);
     out(`Wrote ${o.html}`);
   });
 

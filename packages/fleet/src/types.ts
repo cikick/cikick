@@ -10,11 +10,16 @@ export interface SettingsPolicy {
   requireRuleset?: { branch: string };
 }
 
+/** Ordered steps, or one Markdown string (use the `md` tag in cikick.fleet.ts to strip indentation). */
+export type Rotation = string | string[];
+
 export interface SecretPolicy {
   name: string;
   scope: 'repo' | 'env';
   environment?: string;
   maxAgeDays: number;
+  /** Ordered human steps to rotate this secret (e.g. create a PAT, authorize SSO for the org). Never put secret values here. */
+  rotation?: Rotation;
   repos?: string[];
   group?: string;
 }

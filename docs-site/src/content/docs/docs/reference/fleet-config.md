@@ -1,9 +1,38 @@
 ---
-title: fleet.json schema
+title: Fleet config schema
 description: Schema, validation rules and programmatic API for the cikick-fleet configuration file.
 ---
 
-`fleet.json` declares which repositories the fleet may touch and the policies it checks. The CLI reads it with `loadConfig`, validating it with `validateConfig`; any violation throws `ConfigError` with the message `Invalid fleet config: <path>: <message>`. Related: [cikick-fleet CLI](/cikick/docs/reference/cikick-fleet-cli/), [Fleet](/cikick/docs/concepts/fleet/), [Fleet setup](/cikick/docs/guides/fleet-setup/).
+`cikick.fleet.json` declares which repositories the fleet may touch and the policies it checks. The CLI reads it with `loadConfig`, validating it with `validateConfig`; any violation throws `ConfigError` with the message `Invalid fleet config: <path>: <message>`. Related: [cikick-fleet CLI](/cikick/docs/reference/cikick-fleet-cli/), [Fleet](/cikick/docs/concepts/fleet/), [Fleet setup](/cikick/docs/guides/fleet-setup/).
+
+## File names
+
+Without `-c`, the CLI uses the first file that exists of `cikick.fleet.ts`, `cikick.fleet.mts`, `cikick.fleet.json`. If none exists, it uses `cikick.fleet.json`, which `select` then creates. A TS config is loaded with jiti; its default export is validated like the JSON. `select` writes only JSON: with a TS config, edit `repos` and `groups` in the file.
+
+```ts
+// cikick.fleet.ts
+import { defineFleet, md } from '@cikick/fleet';
+
+export default defineFleet({
+  repos: ['acme/api', 'acme/web'],
+  secretPolicies: [
+    {
+      name: 'RELEASE_PAT',
+      scope: 'repo',
+      maxAgeDays: 90,
+      rotation: md`
+        1. Create a fine-grained PAT owned by the bot account
+           - Resource owner: \`acme\`, repository access: selected repos
+           - Permissions: \`contents: write\`, \`pull-requests: write\`
+        2. If the token is classic, **Configure SSO → Authorize** it for \`acme\`
+        3. \`printf %s "$PAT" | cikick-fleet secrets rotate RELEASE_PAT --value-from-stdin --yes\`
+      `,
+    },
+  ],
+});
+```
+
+`md` strips the indentation the lines share, so the text can be indented to line up with the code.
 
 ## Top-level keys
 
@@ -34,29 +63,30 @@ Validation errors: `settingsPolicy: expected an object`; `settingsPolicy.<key>: 
 
 ## secretPolicies[]
 
-| Key           | Type                | Required                | Description                                                            |
-| ------------- | ------------------- | ----------------------- | ---------------------------------------------------------------------- |
-| `name`        | `string`            | yes                     | Secret name. Non-empty.                                                |
-| `scope`       | `"repo"` \| `"env"` | yes                     | Repository or environment secret.                                      |
-| `environment` | `string`            | when `scope` is `"env"` | Environment name. Non-empty.                                           |
-| `maxAgeDays`  | `number`            | yes                     | Maximum age in days; must be a positive number.                        |
-| `repos`       | `string[]`          | no                      | Restrict the policy to these repos; each must be in top-level `repos`. |
-| `group`       | `string`            | no                      | Restrict the policy to this group; must exist in `groups`.             |
+| Key           | Type                 | Required                | Description                                                                                                                                                |
+| ------------- | -------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `string`             | yes                     | Secret name. Non-empty.                                                                                                                                    |
+| `scope`       | `"repo"` \| `"env"`  | yes                     | Repository or environment secret.                                                                                                                          |
+| `environment` | `string`             | when `scope` is `"env"` | Environment name. Non-empty.                                                                                                                               |
+| `maxAgeDays`  | `number`             | yes                     | Maximum age in days; must be a positive number.                                                                                                            |
+| `rotation`    | `string \| string[]` | no                      | Ordered how-to-rotate steps, shown by `secrets report` (for rows needing attention), `secrets rotate` dry runs and the HTML report. Never put values here. |
+| `repos`       | `string[]`           | no                      | Restrict the policy to these repos; each must be in top-level `repos`.                                                                                     |
+| `group`       | `string`             | no                      | Restrict the policy to this group; must exist in `groups`.                                                                                                 |
 
 With neither `repos` nor `group` the policy applies to every selected repo. If both are given, `repos` narrows the group. The `--repos`/`--group` CLI options narrow further.
 
-Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty string`; `.scope: expected one of repo, env`; `.environment: required when scope is "env"`; `.maxAgeDays: expected positive number`; `.repos: <r> is not in "repos"` (and `expected "owner/repo"` for malformed entries); `.group: unknown group "<g>"`. For `groups`: `groups.<g>: <r> is not in "repos"`; `groups: expected an object of name -> repo[]`. `secretPolicies: expected an array`; the root must be an object (`$: expected an object`).
+Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty string`; `.scope: expected one of repo, env`; `.environment: required when scope is "env"`; `.maxAgeDays: expected positive number`; `.rotation: expected a non-empty string or array of non-empty strings`; `.repos: <r> is not in "repos"` (and `expected "owner/repo"` for malformed entries); `.group: unknown group "<g>"`. For `groups`: `groups.<g>: <r> is not in "repos"`; `groups: expected an object of name -> repo[]`. `secretPolicies: expected an array`; the root must be an object (`$: expected an object`).
 
 ## Constants
 
-| Name                   | Value          | Description                                                                     |
-| ---------------------- | -------------- | ------------------------------------------------------------------------------- |
-| `DEFAULT_MAX_AGE_DAYS` | `180`          | Max age for secrets without a policy; overridden by `secrets report --max-age`. |
-| `DEFAULT_CONFIG_PATH`  | `"fleet.json"` | Default config path.                                                            |
+| Name                   | Value                 | Description                                                                     |
+| ---------------------- | --------------------- | ------------------------------------------------------------------------------- |
+| `DEFAULT_MAX_AGE_DAYS` | `180`                 | Max age for secrets without a policy; overridden by `secrets report --max-age`. |
+| `DEFAULT_CONFIG_PATH`  | `"cikick.fleet.json"` | Default config path.                                                            |
 
 ## Annotated example
 
-```json title="fleet.json"
+```json title="cikick.fleet.json"
 {
   "repos": ["acme/api", "acme/web", "acme/libs-core"],
   "groups": {
@@ -75,7 +105,16 @@ Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty 
     "requireRuleset": { "branch": "main" }
   },
   "secretPolicies": [
-    { "name": "NPM_TOKEN", "scope": "repo", "maxAgeDays": 90, "group": "libs" },
+    {
+      "name": "NPM_TOKEN",
+      "scope": "repo",
+      "maxAgeDays": 90,
+      "group": "libs",
+      "rotation": [
+        "npmjs.com → Access Tokens → Generate a granular token (publish, @acme scope, 90-day expiry)",
+        "printf %s \"$TOKEN\" | cikick-fleet secrets rotate NPM_TOKEN --group libs --value-from-stdin --yes"
+      ]
+    },
     { "name": "DEPLOY_KEY", "scope": "env", "environment": "production", "maxAgeDays": 90, "repos": ["acme/api"] }
   ]
 }
@@ -105,14 +144,17 @@ The package root re-exports everything below.
 
 ### Config
 
-| Signature                                             | Description                                              |
-| ----------------------------------------------------- | -------------------------------------------------------- |
-| `loadConfig(path = "fleet.json"): FleetConfig`        | Read, parse and validate. Throws `ConfigError`.          |
-| `loadConfigOrEmpty(path?): FleetConfig`               | As above, or `{ repos: [] }` if the file does not exist. |
-| `validateConfig(raw: unknown): FleetConfig`           | Validate an already parsed object.                       |
-| `saveConfig(path: string, config: FleetConfig): void` | Write normalized JSON.                                   |
-| `isRepoName(s: unknown): s is string`                 | `owner/repo` check.                                      |
-| `class ConfigError extends Error`                     | Validation or read failure.                              |
+| Signature                                                      | Description                                                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `loadConfig(path = resolveConfigPath()): Promise<FleetConfig>` | Read (JSON or TS via jiti), parse and validate. Throws `ConfigError`.                          |
+| `resolveConfigPath(explicit?): string`                         | `explicit`, else first existing of `cikick.fleet.ts`/`.mts`/`.json`, else `cikick.fleet.json`. |
+| `defineFleet(config)`, ``md`...` ``                            | Typed identity helper; tagged template that strips shared indentation.                         |
+| `formatRotation(rotation): string[]`                           | Display lines (arrays numbered, strings kept as written).                                      |
+| `loadConfigOrEmpty(path?): Promise<FleetConfig>`               | As above, or `{ repos: [] }` if the file does not exist.                                       |
+| `validateConfig(raw: unknown): FleetConfig`                    | Validate an already parsed object.                                                             |
+| `saveConfig(path: string, config: FleetConfig): void`          | Write normalized JSON. Throws for a `.ts`/`.js` path.                                          |
+| `isRepoName(s: unknown): s is string`                          | `owner/repo` check.                                                                            |
+| `class ConfigError extends Error`                              | Validation or read failure.                                                                    |
 
 ### Selection
 
@@ -140,6 +182,7 @@ The package root re-exports everything below.
 | `secretsReport(client, config, targets, { now?, maxAgeDays? }): Promise<SecretsReport>`                      | Staleness report.                               |
 | `listRepoSecrets(client, full)`, `policyTargets(config, policy, targets)`                                    | Helpers.                                        |
 | `needsAttention(row: SecretRow): boolean`                                                                    | True for `stale`, `missing`, `untracked-stale`. |
+| `rotationSteps(config, targets, name, environment?): string[] \| undefined`                                  | Rotation steps of the matching secret policy.   |
 | `rotateSecret(client, targets, { name, environment?, value, dryRun }): Promise<RotateResult[]>`              | Seal and PUT; value never returned.             |
 | `sealSecret(publicKeyB64: string, value: string): Promise<string>`                                           | libsodium sealed-box encryption, base64.        |
 | `writeHtmlReport(client, config, targets, out: string, { now? }?): Promise<FleetReportData>`                 | Build the report and write the HTML file.       |

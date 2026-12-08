@@ -1,7 +1,21 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createJiti } from 'jiti';
 import type { FleetConfig, SecretPolicy, SettingsPolicy } from './types.js';
 
-export const DEFAULT_CONFIG_PATH = 'fleet.json';
+export const DEFAULT_CONFIG_PATH = 'cikick.fleet.json';
+/** Looked up in order when no explicit path is given. */
+export const CONFIG_NAMES = ['cikick.fleet.ts', 'cikick.fleet.mts', 'cikick.fleet.json'];
+
+const isScript = (path: string) => /\.[mc]?[jt]s$/.test(path);
+
+/** Explicit path wins; otherwise the first existing CONFIG_NAMES entry, else cikick.fleet.json. */
+export function resolveConfigPath(explicit?: string, exists: (p: string) => boolean = existsSync): string {
+  if (explicit) return explicit;
+  return CONFIG_NAMES.find(exists) ?? DEFAULT_CONFIG_PATH;
+}
+
+/** Identity helper for typed `cikick.fleet.ts` files: `export default defineFleet({ ... })`. */
+export const defineFleet = (config: FleetConfig): FleetConfig => config;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export class ConfigError extends Error {}
@@ -72,6 +86,12 @@ function validateSecretPolicy(
   if (p.scope === 'env' && (typeof p.environment !== 'string' || !p.environment))
     fail(`${at}.environment`, 'required when scope is "env"');
   if (typeof p.maxAgeDays !== 'number' || !(p.maxAgeDays > 0)) fail(`${at}.maxAgeDays`, 'expected positive number');
+  if (
+    p.rotation !== undefined &&
+    !(typeof p.rotation === 'string' && p.rotation.trim()) &&
+    (!Array.isArray(p.rotation) || !p.rotation.length || p.rotation.some((s) => typeof s !== 'string' || !s))
+  )
+    fail(`${at}.rotation`, 'expected a non-empty string or array of non-empty strings');
   if (p.repos !== undefined) {
     for (const r of repoList(p.repos, `${at}.repos`))
       if (!config.repos.includes(r)) fail(`${at}.repos`, `${r} is not in "repos"`);
@@ -102,28 +122,37 @@ export function validateConfig(raw: unknown): FleetConfig {
   return cfg;
 }
 
-export function loadConfig(path: string = DEFAULT_CONFIG_PATH): FleetConfig {
-  let text: string;
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch {
+export async function loadConfig(path: string = resolveConfigPath()): Promise<FleetConfig> {
+  if (!existsSync(path))
     throw new ConfigError(`Cannot read fleet config at ${path}. Run "cikick-fleet select" to create one.`);
+  if (isScript(path)) {
+    const jiti = createJiti(import.meta.url, { moduleCache: false, fsCache: false, interopDefault: true });
+    let mod: unknown;
+    try {
+      mod = await jiti.import(path, { default: true });
+    } catch (e) {
+      throw new ConfigError(`Invalid fleet config: cannot load ${path} (${(e as Error).message})`);
+    }
+    return validateConfig(mod);
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
     throw new ConfigError(`Invalid fleet config: ${path} is not valid JSON (${(e as Error).message})`);
   }
   return validateConfig(raw);
 }
 
-/** Load the config, or an empty selection if the file does not exist yet. */
-export function loadConfigOrEmpty(path: string = DEFAULT_CONFIG_PATH): FleetConfig {
+export async function loadConfigOrEmpty(path: string = resolveConfigPath()): Promise<FleetConfig> {
   return existsSync(path) ? loadConfig(path) : { repos: [] };
 }
 
 export function saveConfig(path: string, config: FleetConfig): void {
+  if (isScript(path))
+    throw new ConfigError(
+      `${path} is code and is not rewritten: edit its "repos"/"groups" by hand (or use cikick.fleet.json with select).`,
+    );
   const ordered: FleetConfig = { repos: [...config.repos].sort() };
   if (config.groups && Object.keys(config.groups).length) ordered.groups = config.groups;
   if (config.settingsPolicy) ordered.settingsPolicy = config.settingsPolicy;

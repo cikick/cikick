@@ -17,6 +17,12 @@ import {
   analyzeWorkflow,
   settingsDiff,
   settingsApply,
+  rotationSteps,
+  loadConfig,
+  saveConfig,
+  resolveConfigPath,
+  md,
+  formatRotation,
   secretsReport,
   rotateSecret,
   writeHtmlReport,
@@ -180,7 +186,7 @@ describe('secrets', () => {
   const cfg: FleetConfig = {
     repos: ['acme/a', 'acme/b'],
     secretPolicies: [
-      { name: 'NPM_TOKEN', scope: 'repo', maxAgeDays: 90 },
+      { name: 'NPM_TOKEN', scope: 'repo', maxAgeDays: 90, rotation: ['Create a granular npm token', 'Rotate'] },
       { name: 'DEPLOY_KEY', scope: 'env', environment: 'prod', maxAgeDays: 30, repos: ['acme/a'] },
       { name: 'MISSING_ONE', scope: 'repo', maxAgeDays: 10, repos: ['acme/b'] },
     ],
@@ -211,6 +217,15 @@ describe('secrets', () => {
     expect(st('acme/b', 'MISSING_ONE')).toBe('missing');
     expect(st('acme/b', 'FRESH')).toBe('untracked');
     expect(rep.rows.find((r) => r.name === 'DEPLOY_KEY')).toMatchObject({ environment: 'prod', ageDays: 92 });
+    expect(rep.rows.find((r) => r.repo === 'acme/b' && r.name === 'NPM_TOKEN')?.rotation).toHaveLength(2);
+    expect(rotationSteps(cfg, ['acme/a'], 'NPM_TOKEN')).toEqual(['Create a granular npm token', 'Rotate']);
+    expect(rotationSteps(cfg, ['acme/a'], 'NPM_TOKEN', 'prod')).toBeUndefined();
+  });
+
+  it('validates rotation', () => {
+    expect(() =>
+      validateConfig({ repos: ['a/b'], secretPolicies: [{ name: 'X', scope: 'repo', maxAgeDays: 1, rotation: [] }] }),
+    ).toThrow(/rotation/);
   });
 
   it('rotate seals decryptably; dry-run does not PUT', async () => {
@@ -265,7 +280,7 @@ describe('secrets', () => {
 describe('cli', () => {
   it('rotate refuses unselected repos and defaults to dry-run', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
-    const file = join(dir, 'fleet.json');
+    const file = join(dir, 'cikick.fleet.json');
     const { writeFileSync } = await import('node:fs');
     writeFileSync(file, JSON.stringify({ repos: ['acme/a'] }));
     const client = mockClient({});
@@ -284,6 +299,33 @@ describe('cli', () => {
     await run(['secrets', 'rotate', 'T', '--value-from-env', 'V']);
     expect(lines.join('\n')).toContain('planned');
     expect(client.calls).toHaveLength(0);
+  });
+});
+
+describe('cikick.fleet.ts', () => {
+  it('loads a TS config, resolves names, refuses to save code, md dedents', async () => {
+    const { writeFileSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
+    const file = join(dir, 'cikick.fleet.ts');
+    writeFileSync(
+      file,
+      `const rotation: string = 'Create a PAT\\nAuthorize it for the org (SSO)';\n` +
+        `export default { repos: ['acme/a'], secretPolicies: [{ name: 'T', scope: 'repo', maxAgeDays: 30, rotation }] };\n`,
+    );
+    const cfg = await loadConfig(file);
+    expect(cfg.secretPolicies?.[0]?.rotation).toBe('Create a PAT\nAuthorize it for the org (SSO)');
+    expect(() => saveConfig(file, cfg)).toThrow(/is code/);
+    expect(resolveConfigPath(undefined, (p) => p === 'cikick.fleet.ts')).toBe('cikick.fleet.ts');
+    expect(resolveConfigPath(undefined, () => false)).toBe('cikick.fleet.json');
+    expect(resolveConfigPath('x.json', () => true)).toBe('x.json');
+    const text = md`
+      1. Create a fine-grained PAT
+         - \`contents: read\`
+      2. Authorize it for the org
+    `;
+    expect(text).toBe('1. Create a fine-grained PAT\n   - `contents: read`\n2. Authorize it for the org');
+    expect(formatRotation(text)).toHaveLength(3);
+    expect(formatRotation(['a', 'b'])).toEqual(['1. a', '2. b']);
   });
 });
 
