@@ -416,6 +416,14 @@ describe('cikick.fleet.ts', () => {
     const cfg = await loadConfig(file);
     expect(cfg.secretPolicies?.[0]?.rotation).toBe('Create a PAT\nAuthorize it for the org (SSO)');
     expect(() => saveConfig(file, cfg)).toThrow(/is code/);
+    // relative paths resolve against the cwd, not the fleet package
+    const prev = process.cwd();
+    process.chdir(dir);
+    try {
+      expect((await loadConfig('cikick.fleet.ts')).repos).toEqual(['acme/a']);
+    } finally {
+      process.chdir(prev);
+    }
     expect(resolveConfigPath(undefined, (p) => p === 'cikick.fleet.ts')).toBe('cikick.fleet.ts');
     expect(resolveConfigPath(undefined, () => false)).toBe('cikick.fleet.json');
     expect(resolveConfigPath('x.json', () => true)).toBe('x.json');
