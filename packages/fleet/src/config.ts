@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createJiti } from 'jiti';
 import type { FleetConfig, SecretPolicy, SettingsPolicy } from './types.js';
 
@@ -129,7 +130,8 @@ export async function loadConfig(path: string = resolveConfigPath()): Promise<Fl
     const jiti = createJiti(import.meta.url, { moduleCache: false, fsCache: false, interopDefault: true });
     let mod: unknown;
     try {
-      mod = await jiti.import(path, { default: true });
+      // jiti resolves relative ids against import.meta.url (this package), not the cwd.
+      mod = await jiti.import(resolve(path), { default: true });
     } catch (e) {
       throw new ConfigError(`Invalid fleet config: cannot load ${path} (${(e as Error).message})`);
     }
