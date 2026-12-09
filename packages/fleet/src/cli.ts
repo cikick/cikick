@@ -213,13 +213,18 @@ export function buildProgram(deps: CliDeps = {}): Command {
         .command('report')
         .description('secret staleness')
         .option('--json', 'JSON output')
-        .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS)),
+        .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS))
+        .option('--all-envs', 'also list environment secrets for repos without an env-scoped policy'),
     ),
   ).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
     const rep = await withLoader('Fetching secrets metadata from GitHub…', () =>
-      secretsReport(client(), cfg, ts, { maxAgeDays: Number(o.maxAge), concurrency: conc(o, cfg) }),
+      secretsReport(client(), cfg, ts, {
+        maxAgeDays: Number(o.maxAge),
+        concurrency: conc(o, cfg),
+        allEnvs: o.allEnvs === true,
+      }),
     );
     if (o.json) return out(JSON.stringify(rep, null, 2));
     for (const r of rep.rows) {
@@ -231,6 +236,8 @@ export function buildProgram(deps: CliDeps = {}): Command {
       if (r.rotation && needsAttention(r)) for (const l of formatRotation(r.rotation)) out(pc.dim(`    ${l}`));
     }
     for (const e of rep.errors) out(pc.red(`error ${e.repo}: ${e.error}`));
+    if (rep.envSkipped.length)
+      out(pc.dim(`environment secrets skipped (no env-scoped policy; use --all-envs): ${rep.envSkipped.join(', ')}`));
     if (rep.rows.some(needsAttention)) process.exitCode = 1;
   });
   narrow(

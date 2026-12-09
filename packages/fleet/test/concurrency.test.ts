@@ -224,6 +224,15 @@ describe('environment scan skipping', () => {
     const rep = await secretsReport(client, cfg, cfg.repos, { now });
     expect(envCalls(client)).toHaveLength(0);
     expect(rep.rows.map((r) => r.name)).toEqual(['T']);
+    expect(rep.envSkipped).toEqual(['acme/a']);
+  });
+
+  it('allEnvs scans every repo and reports nothing skipped', async () => {
+    const client = mockClient(handlers);
+    const rep = await secretsReport(client, { repos: ['acme/a'] }, ['acme/a'], { now, allEnvs: true });
+    expect(envCalls(client).length).toBeGreaterThan(0);
+    expect(rep.envSkipped).toEqual([]);
+    expect(rep.rows.some((r) => r.scope === 'env' && r.status === 'untracked')).toBe(true);
   });
 
   it('skips environments when no policies exist at all', async () => {
@@ -241,6 +250,7 @@ describe('environment scan skipping', () => {
     await secretsReport(client, cfg, cfg.repos, { now });
     const scanned = new Set(envCalls(client).map((c) => c.params.repo));
     expect([...scanned]).toEqual(['a']);
+    expect((await secretsReport(mockClient(handlers), cfg, cfg.repos, { now })).envSkipped).toEqual(['acme/b']);
   });
 });
 

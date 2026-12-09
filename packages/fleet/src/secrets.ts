@@ -35,6 +35,8 @@ export interface SecretsReport {
   now: string;
   rows: SecretRow[];
   errors: { repo: string; error: string }[];
+  /** Repos whose environment secrets were not listed (no env-scoped policy applies; pass `allEnvs` to scan them). */
+  envSkipped: string[];
 }
 
 interface FoundSecret {
@@ -96,7 +98,7 @@ export async function secretsReport(
   client: GitHubClient,
   config: FleetConfig,
   targets: string[],
-  opts: { now?: Date; maxAgeDays?: number; concurrency?: number } = {},
+  opts: { now?: Date; maxAgeDays?: number; concurrency?: number; allEnvs?: boolean } = {},
 ): Promise<SecretsReport> {
   const now = opts.now ?? new Date();
   const defaultMax = opts.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
@@ -104,14 +106,14 @@ export async function secretsReport(
   const perRepo = await mapLimit(targets, normalizeConcurrency(opts.concurrency), async (repo) => {
     const rows: SecretRow[] = [];
     let found: FoundSecret[];
+    let includeEnvironments = false;
     try {
       // environments are only listed when some policy for this repo targets env scope
-      const includeEnvironments = policies.some(
-        (p) => p.scope === 'env' && policyTargets(config, p, [repo]).length > 0,
-      );
+      includeEnvironments =
+        opts.allEnvs === true || policies.some((p) => p.scope === 'env' && policyTargets(config, p, [repo]).length > 0);
       found = await listRepoSecrets(client, repo, { includeEnvironments, concurrency: opts.concurrency });
     } catch (e) {
-      return { rows, error: errMessage(e) };
+      return { rows, error: errMessage(e), envSkipped: false };
     }
     const matched = new Set<FoundSecret>();
     for (const p of policies) {
@@ -149,14 +151,15 @@ export async function secretsReport(
         status: a > defaultMax ? 'untracked-stale' : 'untracked',
       });
     }
-    return { rows, error: undefined as string | undefined };
+    return { rows, error: undefined as string | undefined, envSkipped: !includeEnvironments };
   });
   const rows = perRepo.flatMap((r) => r.rows);
   const errors: SecretsReport['errors'] = [];
   perRepo.forEach((r, i) => {
     if (r.error !== undefined) errors.push({ repo: targets[i], error: r.error });
   });
-  return { now: now.toISOString(), rows, errors };
+  const envSkipped = targets.filter((_, i) => perRepo[i].envSkipped);
+  return { now: now.toISOString(), rows, errors, envSkipped };
 }
 
 /** Rotation steps of the first policy matching this secret (name, scope/environment) for any of the targets. */

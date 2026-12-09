@@ -157,7 +157,7 @@ cikick-fleet secrets report [--repos <names...>] [--group <name>] [--json] [--ma
 | `--json`           | off                            | Print the `SecretsReport` JSON (`now`, `rows`, `errors`).                |
 | `--max-age <days>` | `180` (`DEFAULT_MAX_AGE_DAYS`) | Maximum age for secrets not covered by a policy. Parsed with `Number()`. |
 
-Lists repository secrets and, for repos where at least one policy has `scope: "env"`, environment secrets too (secret values are never readable; only `updated_at`). Repos without an env-scoped policy skip the environment lookups, so their environment secrets are not listed as `untracked`. Each `secretPolicies` entry applying to a target repo produces a row; remaining secrets produce untracked rows. Age is whole days since `updated_at`.
+Lists repository secrets and, for repos where at least one policy has `scope: "env"`, environment secrets too (secret values are never readable; only `updated_at`). Repos without an env-scoped policy skip the environment lookups, so their environment secrets are not listed as `untracked`; the report lists those repos (`envSkipped` in `--json`, a note in the CLI and HTML report). Pass `--all-envs` to scan every repo's environments. Each `secretPolicies` entry applying to a target repo produces a row; remaining secrets produce untracked rows. Age is whole days since `updated_at`.
 
 | Status            | Meaning                                                                             |
 | ----------------- | ----------------------------------------------------------------------------------- |
