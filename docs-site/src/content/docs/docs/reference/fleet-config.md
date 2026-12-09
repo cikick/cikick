@@ -78,6 +78,22 @@ With neither `repos` nor `group` the policy applies to every selected repo. If b
 
 Validation errors (path prefix `secretPolicies[i]`): `.name: expected non-empty string`; `.scope: expected one of repo, env`; `.environment: required when scope is "env"`; `.maxAgeDays: expected positive number`; `.rotation: expected a non-empty string or array of non-empty strings`; `.repos: <r> is not in "repos"` (and `expected "owner/repo"` for malformed entries); `.group: unknown group "<g>"`. For `groups`: `groups.<g>: <r> is not in "repos"`; `groups: expected an object of name -> repo[]`. `secretPolicies: expected an array`; the root must be an object (`$: expected an object`).
 
+### Policies from workflow packages: `fromSecret`
+
+Workflow packages can export secret definitions (`defineSecret` from `@cikick/core`) that carry the name, max age and rotation steps. Constructs use them with `secret(this, def)`; `cikick.fleet.ts` turns them into policies:
+
+```ts
+import { defineFleet, fromSecret } from '@cikick/fleet';
+import { NpmToken } from '@cikick/workflows';
+
+export default defineFleet({
+  repos: ['acme/lib-a', 'acme/lib-b'],
+  secretPolicies: [fromSecret(NpmToken, { repos: ['acme/lib-a'] })],
+});
+```
+
+Options: `repos`, `group`, `name` (renamed secret), `environment`, `maxAgeDays`, `rotation`. A fleet `maxAgeDays` is a ceiling: the stricter of it and the definition's value wins. A fleet `rotation` replaces the definition's steps. Without any max age, `DEFAULT_MAX_AGE_DAYS` (180) applies. Org-scoped definitions throw, as do env-scoped ones with no environment.
+
 ## Constants
 
 | Name                   | Value                 | Description                                                                     |
