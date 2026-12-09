@@ -1,4 +1,5 @@
 import { errMessage, errorStatus, getOrUndefined, type GitHubClient } from './client.js';
+import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import { parseRepo } from './selection.js';
 import type { SettingsPolicy } from './types.js';
 
@@ -30,57 +31,78 @@ export async function readRepoSettings(
   client: GitHubClient,
   full: string,
   policy: SettingsPolicy,
+  opts: ScanOptions = {},
 ): Promise<RepoSettingsState> {
   const { owner, repo } = parseRepo(full);
   const p = { owner, repo };
   const s: RepoSettingsState = {};
-  const perms = await client.request('GET /repos/{owner}/{repo}/actions/permissions', p);
+  const permsP = client.request('GET /repos/{owner}/{repo}/actions/permissions', p);
+  const wfP = client.request('GET /repos/{owner}/{repo}/actions/permissions/workflow', p);
+  const selP = permsP.then((perms) =>
+    perms.data.allowed_actions === 'selected' && (policy.selectedActions || policy.allowedActions === 'selected')
+      ? getOrUndefined(client, 'GET /repos/{owner}/{repo}/actions/permissions/selected-actions', p)
+      : undefined,
+  );
+  const rulesP = policy.requireRuleset
+    ? readRulesets(client, p, policy.requireRuleset.branch, normalizeConcurrency(opts.concurrency))
+    : undefined;
+  const [perms, wf, sel, rules] = await Promise.all([permsP, wfP, selP, rulesP]);
   s.actionsEnabled = perms.data.enabled;
   s.allowedActions = perms.data.allowed_actions;
-  const wf = await client.request('GET /repos/{owner}/{repo}/actions/permissions/workflow', p);
   s.defaultWorkflowPermissions = wf.data.default_workflow_permissions;
   s.canApprovePullRequestReviews = wf.data.can_approve_pull_request_reviews;
-  if (s.allowedActions === 'selected' && (policy.selectedActions || policy.allowedActions === 'selected')) {
-    const sel = await getOrUndefined(client, 'GET /repos/{owner}/{repo}/actions/permissions/selected-actions', p);
-    if (sel)
-      s.selectedActions = {
-        githubOwnedAllowed: sel.github_owned_allowed,
-        verifiedAllowed: sel.verified_allowed,
-        patternsAllowed: sel.patterns_allowed ?? [],
-      };
+  if (sel)
+    s.selectedActions = {
+      githubOwnedAllowed: sel.github_owned_allowed,
+      verifiedAllowed: sel.verified_allowed,
+      patternsAllowed: sel.patterns_allowed ?? [],
+    };
+  if (rules) {
+    s.rulesetBranches = rules.covering;
+    s.rulesetPresent = rules.covering.length > 0;
+    s.branchProtected = rules.branchProtected;
   }
-  if (policy.requireRuleset) {
-    const branch = policy.requireRuleset.branch;
-    const rulesets = (await getOrUndefined(client, 'GET /repos/{owner}/{repo}/rulesets', p)) ?? [];
-    const covering: string[] = [];
-    for (const rs of rulesets as any[]) {
-      if (rs.enforcement === 'disabled' || (rs.target && rs.target !== 'branch')) continue;
-      let detail = rs;
-      if (!rs.conditions && rs.id !== undefined) {
-        detail =
-          (await getOrUndefined(client, 'GET /repos/{owner}/{repo}/rulesets/{ruleset_id}', {
+  return s;
+}
+
+/** Rulesets covering `branch` (details fetched in parallel, order preserved) and legacy branch protection. */
+async function readRulesets(
+  client: GitHubClient,
+  p: { owner: string; repo: string },
+  branch: string,
+  concurrency: number,
+): Promise<{ covering: string[]; branchProtected: boolean }> {
+  const protectedP = getOrUndefined(client, 'GET /repos/{owner}/{repo}/branches/{branch}/protection', {
+    ...p,
+    branch,
+  }).then(
+    (prot) => prot !== undefined,
+    (e) => {
+      if (errorStatus(e) !== 403) throw e;
+      return false;
+    },
+  );
+  const rulesetsP = (async () => {
+    const rulesets = ((await getOrUndefined(client, 'GET /repos/{owner}/{repo}/rulesets', p)) ?? []) as any[];
+    const relevant = rulesets.filter((rs) => !(rs.enforcement === 'disabled' || (rs.target && rs.target !== 'branch')));
+    const details = await mapLimit(relevant, concurrency, async (rs) =>
+      !rs.conditions && rs.id !== undefined
+        ? ((await getOrUndefined(client, 'GET /repos/{owner}/{repo}/rulesets/{ruleset_id}', {
             ...p,
             ruleset_id: rs.id,
-          })) ?? rs;
-      }
+          })) ?? rs)
+        : rs,
+    );
+    const covering: string[] = [];
+    for (const detail of details) {
       const inc: string[] = detail.conditions?.ref_name?.include ?? [];
       if (inc.includes(`refs/heads/${branch}`) || inc.includes('~DEFAULT_BRANCH') || inc.includes('~ALL'))
         covering.push(...inc);
     }
-    s.rulesetBranches = covering;
-    s.rulesetPresent = covering.length > 0;
-    try {
-      const prot = await getOrUndefined(client, 'GET /repos/{owner}/{repo}/branches/{branch}/protection', {
-        ...p,
-        branch,
-      });
-      s.branchProtected = prot !== undefined;
-    } catch (e) {
-      if (errorStatus(e) !== 403) throw e;
-      s.branchProtected = false;
-    }
-  }
-  return s;
+    return covering;
+  })();
+  const [covering, branchProtected] = await Promise.all([rulesetsP, protectedP]);
+  return { covering, branchProtected };
 }
 
 const sameSet = (a: string[] = [], b: string[] = []) =>
@@ -125,17 +147,16 @@ export async function settingsDiff(
   client: GitHubClient,
   targets: string[],
   policy: SettingsPolicy | undefined,
+  opts: ScanOptions = {},
 ): Promise<RepoSettingsDiff[]> {
   if (!policy) throw new Error('No settingsPolicy defined in fleet config.');
-  const res: RepoSettingsDiff[] = [];
-  for (const repo of targets) {
+  return mapLimit(targets, normalizeConcurrency(opts.concurrency), async (repo): Promise<RepoSettingsDiff> => {
     try {
-      res.push({ repo, diffs: diffSettings(await readRepoSettings(client, repo, policy), policy) });
+      return { repo, diffs: diffSettings(await readRepoSettings(client, repo, policy, opts), policy) };
     } catch (e) {
-      res.push({ repo, diffs: [], error: errMessage(e) });
+      return { repo, diffs: [], error: errMessage(e) };
     }
-  }
-  return res;
+  });
 }
 
 export interface ApplyAction {
@@ -156,9 +177,10 @@ export async function settingsApply(
   client: GitHubClient,
   targets: string[],
   policy: SettingsPolicy | undefined,
-  opts: { dryRun: boolean },
+  opts: { dryRun: boolean; concurrency?: number },
 ): Promise<ApplyResult> {
-  const diffs = await settingsDiff(client, targets, policy);
+  // reads run in parallel; the PUTs below stay sequential
+  const diffs = await settingsDiff(client, targets, policy, { concurrency: opts.concurrency });
   const result: ApplyResult = { dryRun: opts.dryRun, actions: [], report: [] };
   for (const d of diffs) {
     if (d.error) {

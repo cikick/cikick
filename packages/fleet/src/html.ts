@@ -106,6 +106,7 @@ ${unpinnedList ? `<h2>Unpinned action references</h2><div class="wrap"><table><t
 <h2>Secrets</h2><div class="wrap"><table><tr><th>Repository</th><th>Name</th><th>Scope</th><th>Updated</th><th>Age (days)</th><th>Status</th><th>How to rotate</th></tr>
 ${secRows || '<tr><td colspan="7" class="sub">No secrets.</td></tr>'}</table></div>
 ${d.secrets.errors.length ? `<p class="bad">${d.secrets.errors.map((e) => esc(`${e.repo}: ${e.error}`)).join('<br>')}</p>` : ''}
+${d.secrets.envSkipped?.length ? `<p class="sub">Environment secrets not scanned (no env-scoped policy): ${esc(d.secrets.envSkipped.join(', '))}</p>` : ''}
 ${d.settings ? `<h2>Settings</h2><div class="wrap"><table><tr><th>Repository</th><th>Setting</th><th>Desired</th><th>Actual</th><th>Status</th></tr>\n${setRows || '<tr><td colspan="5" class="sub">No differences.</td></tr>'}</table></div>` : ''}
 </body></html>
 `;

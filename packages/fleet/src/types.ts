@@ -29,6 +29,8 @@ export interface FleetConfig {
   groups?: Record<string, string[]>;
   settingsPolicy?: SettingsPolicy;
   secretPolicies?: SecretPolicy[];
+  /** Max repositories (and per-repo requests) processed in parallel when scanning. Default 8. */
+  concurrency?: number;
 }
 
 export interface RepoRef {

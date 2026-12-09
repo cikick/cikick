@@ -120,6 +120,11 @@ export function validateConfig(raw: unknown): FleetConfig {
     if (!Array.isArray(raw.secretPolicies)) fail('secretPolicies', 'expected an array');
     cfg.secretPolicies = raw.secretPolicies.map((p, i) => validateSecretPolicy(p, i, { repos, groups }));
   }
+  if (raw.concurrency !== undefined) {
+    if (typeof raw.concurrency !== 'number' || !Number.isInteger(raw.concurrency) || raw.concurrency < 1)
+      fail('concurrency', 'expected an integer >= 1');
+    cfg.concurrency = raw.concurrency;
+  }
   return cfg;
 }
 
@@ -159,5 +164,6 @@ export function saveConfig(path: string, config: FleetConfig): void {
   if (config.groups && Object.keys(config.groups).length) ordered.groups = config.groups;
   if (config.settingsPolicy) ordered.settingsPolicy = config.settingsPolicy;
   if (config.secretPolicies) ordered.secretPolicies = config.secretPolicies;
+  if (config.concurrency !== undefined) ordered.concurrency = config.concurrency;
   writeFileSync(path, JSON.stringify(ordered, null, 2) + '\n');
 }

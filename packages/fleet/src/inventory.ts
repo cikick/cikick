@@ -1,5 +1,6 @@
 import { GENERATED_HEADER, LOCKFILE_NAME, type Lockfile } from '@cikick/core';
 import { getOrUndefined, errMessage, type GitHubClient } from './client.js';
+import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import { parseRepo } from './selection.js';
 
 export interface WorkflowInfo {
@@ -71,11 +72,22 @@ async function readText(client: GitHubClient, owner: string, repo: string, path:
   return decodeFile(data);
 }
 
-export async function inventoryRepo(client: GitHubClient, full: string): Promise<RepoInventory> {
-  const { owner, repo } = parseRepo(full);
+interface WorkflowFile {
+  path: string;
+  /** Text when already known (GraphQL); otherwise read via REST. */
+  text?: string;
+}
+
+/** Shared by the REST and GraphQL paths so both produce identical results. */
+async function buildInventory(
+  full: string,
+  lockText: string | undefined,
+  files: WorkflowFile[],
+  readFile: (path: string) => Promise<string | undefined>,
+  concurrency: number,
+): Promise<RepoInventory> {
   const res: RepoInventory = { repo: full, adopted: false, packages: {}, workflows: [], unpinnedCount: 0 };
   try {
-    const lockText = await readText(client, owner, repo, LOCKFILE_NAME);
     if (lockText !== undefined) {
       try {
         const lock = JSON.parse(lockText) as Lockfile;
@@ -86,21 +98,125 @@ export async function inventoryRepo(client: GitHubClient, full: string): Promise
         res.error = `${LOCKFILE_NAME} is not valid JSON`;
       }
     }
-    const dir = await getOrUndefined(client, 'GET /repos/{owner}/{repo}/contents/{path}', {
-      owner,
-      repo,
-      path: '.github/workflows',
-    });
-    const files = (Array.isArray(dir) ? dir : []).filter((f: any) => f.type === 'file' && /\.ya?ml$/i.test(f.name));
-    for (const f of files) {
-      const text = await readText(client, owner, repo, f.path ?? `.github/workflows/${f.name}`);
-      res.workflows.push(analyzeWorkflow(f.path ?? `.github/workflows/${f.name}`, text ?? ''));
-    }
+    res.workflows = await mapLimit(files, concurrency, async (f) =>
+      analyzeWorkflow(f.path, f.text ?? (await readFile(f.path)) ?? ''),
+    );
     res.unpinnedCount = res.workflows.reduce((n, w) => n + w.unpinned.length, 0);
   } catch (e) {
     res.error = errMessage(e);
   }
   return res;
+}
+
+export async function inventoryRepo(
+  client: GitHubClient,
+  full: string,
+  opts: ScanOptions = {},
+): Promise<RepoInventory> {
+  const { owner, repo } = parseRepo(full);
+  const concurrency = normalizeConcurrency(opts.concurrency);
+  const read = (path: string) => readText(client, owner, repo, path);
+  let lockText: string | undefined;
+  let files: WorkflowFile[] = [];
+  try {
+    const [lock, dir] = await Promise.all([
+      read(LOCKFILE_NAME),
+      getOrUndefined(client, 'GET /repos/{owner}/{repo}/contents/{path}', { owner, repo, path: '.github/workflows' }),
+    ]);
+    lockText = lock;
+    files = (Array.isArray(dir) ? dir : [])
+      .filter((f: any) => f.type === 'file' && /\.ya?ml$/i.test(f.name))
+      .map((f: any) => ({ path: f.path ?? `.github/workflows/${f.name}` }));
+  } catch (e) {
+    return { repo: full, adopted: false, packages: {}, workflows: [], unpinnedCount: 0, error: errMessage(e) };
+  }
+  return buildInventory(full, lockText, files, read, concurrency);
+}
+
+/** Repositories per GraphQL query. Nodes stay far below GitHub's limits and a query costs ~1 point. */
+export const GRAPHQL_CHUNK_SIZE = 25;
+
+const BLOB = 'text isTruncated isBinary';
+
+function chunkQuery(n: number): string {
+  const vars = Array.from({ length: n }, (_, i) => `$o${i}: String!, $n${i}: String!`).join(', ');
+  const body = Array.from(
+    { length: n },
+    (_, i) =>
+      `r${i}: repository(owner: $o${i}, name: $n${i}) { ` +
+      `lock: object(expression: "HEAD:${LOCKFILE_NAME}") { ... on Blob { ${BLOB} } } ` +
+      `wf: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name path type mode ` +
+      `object { ... on Blob { ${BLOB} } } } } } }`,
+  ).join(' ');
+  return `query(${vars}) { ${body} }`;
+}
+
+const SYMLINK_MODE = 0o120000;
+
+/** A blob's text, or `undefined` when it must be re-read via REST (truncated / binary / missing text). */
+function blobText(blob: any): string | undefined {
+  if (!blob || blob.isTruncated || blob.isBinary || typeof blob.text !== 'string') return undefined;
+  return blob.text;
+}
+
+async function inventoryChunk(
+  client: GitHubClient,
+  graphql: NonNullable<GitHubClient['graphql']>,
+  targets: string[],
+  opts: ScanOptions,
+): Promise<RepoInventory[]> {
+  const parsed = targets.map((t) => parseRepo(t));
+  const variables: Record<string, unknown> = {};
+  parsed.forEach((p, i) => {
+    variables[`o${i}`] = p.owner;
+    variables[`n${i}`] = p.repo;
+  });
+  let data: any;
+  let errors: any[] = [];
+  try {
+    data = await graphql(chunkQuery(targets.length), variables);
+  } catch (e: any) {
+    // Partial result (GraphqlResponseError): keep the data, reconcile per repo. Anything else: use REST.
+    if (e && typeof e === 'object' && e.data && typeof e.data === 'object') {
+      data = e.data;
+      errors = Array.isArray(e.errors) ? e.errors : [];
+    } else {
+      return mapLimit(targets, normalizeConcurrency(opts.concurrency), (t) => inventoryRepo(client, t, opts));
+    }
+  }
+  const concurrency = normalizeConcurrency(opts.concurrency);
+  return Promise.all(
+    targets.map(async (full, i) => {
+      const alias = `r${i}`;
+      const node = data?.[alias];
+      const own = errors.filter((er) => Array.isArray(er?.path) && er.path[0] === alias);
+      const fallback = () => inventoryRepo(client, full, opts);
+      if (node === null || node === undefined) {
+        // REST maps a missing repository to an empty (not adopted, no error) result.
+        if (own.length > 0 && own.every((er) => er.type === 'NOT_FOUND')) {
+          return { repo: full, adopted: false, packages: {}, workflows: [], unpinnedCount: 0 } as RepoInventory;
+        }
+        return fallback();
+      }
+      if (own.length > 0) return fallback();
+      const { owner, repo } = parsed[i];
+      const read = (path: string) => readText(client, owner, repo, path);
+      let lockText: string | undefined;
+      try {
+        if (node.lock && 'text' in node.lock) {
+          lockText = blobText(node.lock);
+          if (lockText === undefined) lockText = await read(LOCKFILE_NAME);
+        }
+      } catch (e) {
+        return { repo: full, adopted: false, packages: {}, workflows: [], unpinnedCount: 0, error: errMessage(e) };
+      }
+      const entries: any[] = Array.isArray(node.wf?.entries) ? node.wf.entries : [];
+      const files = entries
+        .filter((f) => f.type === 'blob' && f.mode !== SYMLINK_MODE && /\.ya?ml$/i.test(f.name))
+        .map((f): WorkflowFile => ({ path: f.path ?? `.github/workflows/${f.name}`, text: blobText(f.object) }));
+      return buildInventory(full, lockText, files, read, concurrency);
+    }),
+  );
 }
 
 /** Compare dotted numeric versions (prerelease suffix ignored beyond numeric core). */
@@ -145,8 +261,21 @@ export function summarizePackages(repos: RepoInventory[]): PackageSummary[] {
     });
 }
 
-export async function inventory(client: GitHubClient, targets: string[]): Promise<InventoryResult> {
-  const repos: RepoInventory[] = [];
-  for (const t of targets) repos.push(await inventoryRepo(client, t));
+export async function inventory(
+  client: GitHubClient,
+  targets: string[],
+  opts: ScanOptions = {},
+): Promise<InventoryResult> {
+  const concurrency = normalizeConcurrency(opts.concurrency);
+  const { graphql } = client;
+  let repos: RepoInventory[];
+  if (graphql) {
+    const bound = graphql.bind(client);
+    const chunks: string[][] = [];
+    for (let i = 0; i < targets.length; i += GRAPHQL_CHUNK_SIZE) chunks.push(targets.slice(i, i + GRAPHQL_CHUNK_SIZE));
+    repos = (await mapLimit(chunks, concurrency, (c) => inventoryChunk(client, bound, c, opts))).flat();
+  } else {
+    repos = await mapLimit(targets, concurrency, (t) => inventoryRepo(client, t, opts));
+  }
   return { repos, packages: summarizePackages(repos) };
 }

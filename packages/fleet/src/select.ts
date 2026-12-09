@@ -1,5 +1,6 @@
 import type { GitHubClient } from './client.js';
 import { isRepoName } from './config.js';
+import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import type { FleetConfig } from './types.js';
 
 export interface AdminRepo {
@@ -91,12 +92,21 @@ export async function selectNonInteractive(
   client: GitHubClient,
   config: FleetConfig,
   change: SelectChange,
+  opts: ScanOptions = {},
 ): Promise<FleetConfig> {
-  for (const r of change.add ?? []) {
-    if (!isRepoName(r)) throw new Error(`Invalid repository "${r}", expected owner/repo`);
+  const added = change.add ?? [];
+  for (const r of added) if (!isRepoName(r)) throw new Error(`Invalid repository "${r}", expected owner/repo`);
+  // checks run in parallel; the first failure in input order is reported
+  const checks = await mapLimit(added, normalizeConcurrency(opts.concurrency), async (r) => {
     const [owner, repo] = r.split('/');
-    const { data } = await client.request('GET /repos/{owner}/{repo}', { owner, repo });
-    if (!data?.permissions?.admin) throw new Error(`You do not have admin permission on ${r}`);
-  }
+    try {
+      const { data } = await client.request('GET /repos/{owner}/{repo}', { owner, repo });
+      return data?.permissions?.admin ? undefined : new Error(`You do not have admin permission on ${r}`);
+    } catch (e) {
+      return e;
+    }
+  });
+  const failure = checks.find((c) => c !== undefined);
+  if (failure) throw failure;
   return applySelectionChange(config, change);
 }

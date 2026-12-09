@@ -10,15 +10,21 @@ export async function buildReport(
   client: GitHubClient,
   config: FleetConfig,
   targets: string[],
-  opts: { now?: Date; maxAgeDays?: number } = {},
+  opts: { now?: Date; maxAgeDays?: number; concurrency?: number } = {},
 ): Promise<FleetReportData> {
   const now = opts.now ?? new Date();
   return {
     generatedAt: now.toISOString(),
     repos: targets,
-    inventory: await inventory(client, targets),
-    secrets: await secretsReport(client, config, targets, { now, maxAgeDays: opts.maxAgeDays }),
-    settings: config.settingsPolicy ? await settingsDiff(client, targets, config.settingsPolicy) : undefined,
+    inventory: await inventory(client, targets, { concurrency: opts.concurrency }),
+    secrets: await secretsReport(client, config, targets, {
+      now,
+      maxAgeDays: opts.maxAgeDays,
+      concurrency: opts.concurrency,
+    }),
+    settings: config.settingsPolicy
+      ? await settingsDiff(client, targets, config.settingsPolicy, { concurrency: opts.concurrency })
+      : undefined,
   };
 }
 
@@ -27,7 +33,7 @@ export async function writeHtmlReport(
   config: FleetConfig,
   targets: string[],
   out: string,
-  opts: { now?: Date } = {},
+  opts: { now?: Date; concurrency?: number } = {},
 ): Promise<FleetReportData> {
   const data = await buildReport(client, config, targets, opts);
   writeFileSync(out, renderHtmlReport(data));

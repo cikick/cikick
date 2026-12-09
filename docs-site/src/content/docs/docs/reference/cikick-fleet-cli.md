@@ -29,11 +29,12 @@ cikick-fleet [-c, --config <path>] <command> [options]
 
 ## Environment
 
-| Variable                               | Effect                                           |
-| -------------------------------------- | ------------------------------------------------ |
-| `GITHUB_TOKEN`                         | GitHub token used for all API calls.             |
-| `GH_TOKEN`                             | Fallback if `GITHUB_TOKEN` is unset or empty.    |
-| (variable named by `--value-from-env`) | Source of the secret value for `secrets rotate`. |
+| Variable                               | Effect                                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GITHUB_TOKEN`                         | GitHub token used for all API calls.                                                                                                 |
+| `GH_TOKEN`                             | Fallback if `GITHUB_TOKEN` is unset or empty.                                                                                        |
+| `CIKICK_FLEET_CACHE_DIR`               | Opt in to an on-disk ETag cache in this directory (for example `.cikick-fleet-cache/`). Without it the ETag cache is in-memory only. |
+| (variable named by `--value-from-env`) | Source of the secret value for `secrets rotate`.                                                                                     |
 
 If neither token variable is set, commands that call GitHub fail with `No GitHub token: set GITHUB_TOKEN or GH_TOKEN.` The token needs admin access on the target repositories for settings and secrets operations (`select` only offers repositories where you have admin permission).
 
@@ -45,6 +46,18 @@ If neither token variable is set, commands that call GitHub fail with `No GitHub
 | `1`  | A thrown error (printed in red to stderr: invalid config, missing token, `NotSelectedError`, unknown group, API failure outside per-repo handling), or a command-specific failure below. |
 
 Command-specific `1`: `settings apply` when any action has an error; `secrets report` when any row needs attention (`stale`, `missing`, `untracked-stale`); `secrets rotate` when any result is `failed`. Note that `settings diff` exits `0` even when drift exists.
+
+## Performance and rate limits
+
+Repositories are scanned in parallel (default 8 at a time; per-repo requests also run in parallel). Output order always follows the selection order. `secrets rotate` and the `settings apply` writes stay sequential.
+
+| Option              | Default                                     | Description                                                                                                                       |
+| ------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--concurrency <n>` | `concurrency` in the fleet config, else `8` | Max parallel GitHub lookups. Accepted by `select`, `inventory`, `settings diff`, `settings apply`, `secrets report` and `report`. |
+
+GET requests use conditional requests (ETag / `If-None-Match`): unchanged resources return `304` and are served from the cache, which GitHub does not count against the rate limit. The cache lives in memory for one run; set `CIKICK_FLEET_CACHE_DIR` to keep it between runs (git-ignore that directory). Primary and secondary rate limits are retried up to 2 times, with a warning on stderr.
+
+`inventory` (and `report`) batch reads with GraphQL: 25 repositories per query fetch `cikick.lock.json` and every `.github/workflows` file at once, instead of 2 + N REST requests per repository. Missing repositories, truncated or binary files and any query failure fall back to the REST path for just the affected items, so results are identical. Settings reads (rulesets, branch protection) stay on REST.
 
 ## Shared narrowing options
 
@@ -144,7 +157,7 @@ cikick-fleet secrets report [--repos <names...>] [--group <name>] [--json] [--ma
 | `--json`           | off                            | Print the `SecretsReport` JSON (`now`, `rows`, `errors`).                |
 | `--max-age <days>` | `180` (`DEFAULT_MAX_AGE_DAYS`) | Maximum age for secrets not covered by a policy. Parsed with `Number()`. |
 
-Lists repository secrets and, for each environment, environment secrets (secret values are never readable; only `updated_at`). Each `secretPolicies` entry applying to a target repo produces a row; remaining secrets produce untracked rows. Age is whole days since `updated_at`.
+Lists repository secrets and, for repos where at least one policy has `scope: "env"`, environment secrets too (secret values are never readable; only `updated_at`). Repos without an env-scoped policy skip the environment lookups, so their environment secrets are not listed as `untracked`; the report lists those repos (`envSkipped` in `--json`, a note in the CLI and HTML report). Pass `--all-envs` to scan every repo's environments. Each `secretPolicies` entry applying to a target repo produces a row; remaining secrets produce untracked rows. Age is whole days since `updated_at`.
 
 | Status            | Meaning                                                                             |
 | ----------------- | ----------------------------------------------------------------------------------- |
