@@ -1,5 +1,6 @@
 import { ManagedFile, Workflow, secret, sh, type Job } from '@cikick/core';
 import { Construct } from 'constructs';
+import { NpmToken } from './secrets.js';
 
 const PUBLISH_ALL = 'publish_all';
 
@@ -225,12 +226,7 @@ export class ReleasePlease extends Construct {
         ? `\${{ inputs.${PUBLISH_ALL} && '${JSON.stringify(packages)}' || needs.release-please.outputs.paths_released }}`
         : '${{ needs.release-please.outputs.paths_released }}',
     };
-    if (p.npmTokenSecret)
-      env.NODE_AUTH_TOKEN = secret(this, p.npmTokenSecret, {
-        provider: 'npm',
-        maxAgeDays: 90,
-        description: 'npm token fallback for first publishes',
-      });
+    if (p.npmTokenSecret) env.NODE_AUTH_TOKEN = secret(this, { ...NpmToken, name: p.npmTokenSecret });
     job.addStep({
       name: 'Publish released packages',
       env,

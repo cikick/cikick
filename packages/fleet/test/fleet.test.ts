@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sodium from 'libsodium-wrappers';
 import { describe, expect, it } from 'vitest';
-import { GENERATED_HEADER } from '@cikick/core';
+import { GENERATED_HEADER, defineSecret } from '@cikick/core';
 import {
+  fromSecret,
   NotSelectedError,
   applySelectionChange,
   applyChosen,
@@ -462,5 +463,36 @@ describe('html report', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('defaultWorkflowPermissions');
     expect(html).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('fromSecret', () => {
+  const Def = defineSecret({ name: 'NPM_TOKEN', maxAgeDays: 90, rotation: ['a', 'b'] });
+
+  it('maps a definition to a policy', () => {
+    expect(fromSecret(Def, { group: 'libs' })).toEqual({
+      name: 'NPM_TOKEN',
+      scope: 'repo',
+      maxAgeDays: 90,
+      rotation: ['a', 'b'],
+      group: 'libs',
+    });
+  });
+
+  it('treats fleet maxAgeDays as a ceiling and lets fleet replace rotation', () => {
+    expect(fromSecret(Def, { maxAgeDays: 30, rotation: 'org steps' })).toMatchObject({
+      maxAgeDays: 30,
+      rotation: 'org steps',
+    });
+    expect(fromSecret(Def, { maxAgeDays: 365 }).maxAgeDays).toBe(90);
+  });
+
+  it('rejects org scope and env scope without environment', () => {
+    expect(() => fromSecret({ name: 'X', scope: 'org' })).toThrow(/org-scoped/);
+    expect(() => fromSecret({ name: 'X', scope: 'env' })).toThrow(/environment/);
+    expect(fromSecret({ name: 'X', scope: 'env' }, { environment: 'prod' })).toMatchObject({
+      environment: 'prod',
+      maxAgeDays: 180,
+    });
   });
 });

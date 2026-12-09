@@ -10,8 +10,10 @@ export interface SettingsPolicy {
   requireRuleset?: { branch: string };
 }
 
+import type { Rotation } from '@cikick/core';
+
 /** Ordered steps, or one Markdown string (use the `md` tag in cikick.fleet.ts to strip indentation). */
-export type Rotation = string | string[];
+export type { Rotation };
 
 export interface SecretPolicy {
   name: string;

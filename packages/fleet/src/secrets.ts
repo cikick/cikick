@@ -2,7 +2,7 @@ import sodium from 'libsodium-wrappers';
 import { errMessage, getOrUndefined, type GitHubClient } from './client.js';
 import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import { parseRepo, resolveTargets } from './selection.js';
-import { sh } from '@cikick/core';
+import { sh, type SecretDef } from '@cikick/core';
 import type { FleetConfig, Rotation, SecretPolicy } from './types.js';
 
 /** Tagged template for Markdown text: strips the common indentation (and re-indents interpolated multi-line values). */
@@ -11,6 +11,41 @@ export const md = sh;
 /** Rotation as display lines: arrays become a numbered list, strings are kept as written. */
 export function formatRotation(r: Rotation): string[] {
   return typeof r === 'string' ? r.split('\n') : r.map((s, i) => `${i + 1}. ${s}`);
+}
+
+export interface FromSecretOptions {
+  /** Repos this policy targets (owner/repo). Omit (with `group`) for every selected repo. */
+  repos?: string[];
+  group?: string;
+  /** Override the secret name, e.g. when a workflow was configured with a custom secret name. */
+  name?: string;
+  environment?: string;
+  /** Fleet-side max age. Acts as a ceiling: the stricter of this and the definition's value wins. */
+  maxAgeDays?: number;
+  /** Replace the definition's rotation steps (e.g. with org-specific steps). */
+  rotation?: Rotation;
+}
+
+/**
+ * Build a fleet `SecretPolicy` from a secret definition exported by a workflow package
+ * (`defineSecret(...)` in `@cikick/core`), so max age and rotation steps live with the workflow.
+ */
+export function fromSecret(def: SecretDef, opts: FromSecretOptions = {}): SecretPolicy {
+  const scope = def.scope ?? 'repo';
+  if (scope === 'org')
+    throw new Error(`fromSecret(${def.name}): org-scoped secrets are not supported by fleet policies`);
+  const environment = opts.environment ?? def.environment;
+  if (scope === 'env' && !environment)
+    throw new Error(`fromSecret(${def.name}): env-scoped secret needs an environment`);
+  const ages = [def.maxAgeDays, opts.maxAgeDays].filter((n): n is number => n !== undefined);
+  const maxAgeDays = ages.length ? Math.min(...ages) : DEFAULT_MAX_AGE_DAYS;
+  const rotation = opts.rotation ?? def.rotation;
+  const p: SecretPolicy = { name: opts.name ?? def.name, scope, maxAgeDays };
+  if (scope === 'env') p.environment = environment;
+  if (rotation !== undefined) p.rotation = typeof rotation === 'string' ? rotation : [...rotation];
+  if (opts.repos) p.repos = opts.repos;
+  if (opts.group) p.group = opts.group;
+  return p;
 }
 
 export const DEFAULT_MAX_AGE_DAYS = 180;
