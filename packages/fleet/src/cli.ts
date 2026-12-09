@@ -4,6 +4,7 @@ import pc from 'picocolors';
 import { createClient, type GitHubClient } from './client.js';
 import { loadConfig, loadConfigOrEmpty, resolveConfigPath, saveConfig } from './config.js';
 import { inventory } from './inventory.js';
+import { withLoader } from './loader.js';
 import { writeHtmlReport } from './report.js';
 import {
   DEFAULT_MAX_AGE_DAYS,
@@ -87,9 +88,13 @@ export function buildProgram(deps: CliDeps = {}): Command {
       const cfg = await loadConfigOrEmpty(cfgPath());
       let next;
       if (o.add || o.remove) {
-        next = await selectNonInteractive(client(), cfg, { add: o.add, remove: o.remove, group: o.group });
+        next = await withLoader('Checking repositories on GitHub…', () =>
+          selectNonInteractive(client(), cfg, { add: o.add, remove: o.remove, group: o.group }),
+        );
       } else {
-        const admin = await listAdminRepos(client(), { owner: o.owner, filter: o.filter });
+        const admin = await withLoader('Fetching repositories from GitHub…', () =>
+          listAdminRepos(client(), { owner: o.owner, filter: o.filter }),
+        );
         const current = new Set(o.group ? (cfg.groups?.[o.group] ?? []) : cfg.repos);
         const choices = admin.map((r) => ({ name: r.full_name, checked: current.has(r.full_name) }));
         const chosen = deps.choose
@@ -113,7 +118,10 @@ export function buildProgram(deps: CliDeps = {}): Command {
   narrow(
     program.command('inventory').description('lock files, workflows, unpinned actions').option('--json', 'JSON output'),
   ).action(async (o) => {
-    const res = await inventory(client(), await targets(o));
+    const ts = await targets(o);
+    const res = await withLoader(`Fetching inventory for ${ts.length} repositories from GitHub…`, () =>
+      inventory(client(), ts),
+    );
     if (o.json) return out(JSON.stringify(res, null, 2));
     for (const r of res.repos) {
       const state = r.error ? pc.red(`error: ${r.error}`) : r.adopted ? pc.green('adopted') : pc.dim('not adopted');
@@ -137,7 +145,11 @@ export function buildProgram(deps: CliDeps = {}): Command {
   const settings = program.command('settings').description('settings drift against settingsPolicy');
   narrow(settings.command('diff').description('show drift')).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
-    for (const r of await settingsDiff(client(), await targets(o), cfg.settingsPolicy)) {
+    const ts = await targets(o);
+    const diffs = await withLoader('Fetching repository settings from GitHub…', () =>
+      settingsDiff(client(), ts, cfg.settingsPolicy),
+    );
+    for (const r of diffs) {
       out(pc.bold(r.repo) + (r.error ? pc.red(`  error: ${r.error}`) : ''));
       for (const d of r.diffs) {
         const mark =
@@ -150,7 +162,10 @@ export function buildProgram(deps: CliDeps = {}): Command {
     settings.command('apply').description('apply policy (dry-run unless --yes)').option('--yes', 'actually apply'),
   ).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
-    const res = await settingsApply(client(), await targets(o), cfg.settingsPolicy, { dryRun: !o.yes });
+    const ts = await targets(o);
+    const res = await withLoader(o.yes ? 'Applying settings on GitHub…' : 'Checking settings on GitHub…', () =>
+      settingsApply(client(), ts, cfg.settingsPolicy, { dryRun: !o.yes }),
+    );
     if (res.dryRun) out(pc.dim('Dry run: nothing changed. Re-run with --yes to apply.'));
     for (const a of res.actions)
       out(
@@ -169,9 +184,11 @@ export function buildProgram(deps: CliDeps = {}): Command {
       .option('--json', 'JSON output')
       .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS)),
   ).action(async (o) => {
-    const rep = await secretsReport(client(), await loadConfig(cfgPath()), await targets(o), {
-      maxAgeDays: Number(o.maxAge),
-    });
+    const cfg = await loadConfig(cfgPath());
+    const ts = await targets(o);
+    const rep = await withLoader('Fetching secrets metadata from GitHub…', () =>
+      secretsReport(client(), cfg, ts, { maxAgeDays: Number(o.maxAge) }),
+    );
     if (o.json) return out(JSON.stringify(rep, null, 2));
     for (const r of rep.rows) {
       const c =
@@ -242,7 +259,9 @@ export function buildProgram(deps: CliDeps = {}): Command {
 
     let yes = !!o.yes;
     if (!yes) {
-      const plan = await rotateSecret(client(), ts, { name, environment, value, dryRun: true });
+      const plan = await withLoader(`Checking ${name} on GitHub…`, () =>
+        rotateSecret(client(), ts, { name, environment, value, dryRun: true }),
+      );
       const steps = rotationSteps(cfg, ts, name, environment);
       if (steps) {
         out(pc.bold(`Rotation steps for ${name}:`));
@@ -255,7 +274,9 @@ export function buildProgram(deps: CliDeps = {}): Command {
         yes = true;
       else return void out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
     }
-    const res = await rotateSecret(client(), ts, { name, environment, value, dryRun: false });
+    const res = await withLoader(`Rotating ${name} on GitHub…`, () =>
+      rotateSecret(client(), ts, { name, environment, value, dryRun: false }),
+    );
     for (const r of res)
       out(
         `${r.status.padEnd(8)} ${r.repo} ${r.environment ? `env:${r.environment}/` : ''}${r.name}${r.error ? ` (${r.error})` : ''}`,
@@ -269,7 +290,9 @@ export function buildProgram(deps: CliDeps = {}): Command {
       .description('write a static HTML dashboard')
       .requiredOption('--html <file>', 'output file'),
   ).action(async (o) => {
-    await writeHtmlReport(client(), await loadConfig(cfgPath()), await targets(o), o.html);
+    const cfg = await loadConfig(cfgPath());
+    const ts = await targets(o);
+    await withLoader('Fetching data from GitHub for the report…', () => writeHtmlReport(client(), cfg, ts, o.html));
     out(`Wrote ${o.html}`);
   });
 
