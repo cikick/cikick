@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.11.0](https://github.com/cikick/cikick/compare/workflows-v0.10.0...workflows-v0.11.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** fromSecret builds secret policies from workflow package definitions ([#22](https://github.com/cikick/cikick/issues/22)) ([e077d4f](https://github.com/cikick/cikick/commit/e077d4fd68571b8ed9422e7a9ebfaf0ac39f1462))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.9.0
+  * devDependencies
+    * @cikick/policies bumped to 0.7.3
+
 ## [0.10.0](https://github.com/cikick/cikick/compare/workflows-v0.9.0...workflows-v0.10.0) (2026-12-08)
 
 

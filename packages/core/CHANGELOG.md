@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/cikick/cikick/compare/core-v0.8.0...core-v0.9.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** fromSecret builds secret policies from workflow package definitions ([#22](https://github.com/cikick/cikick/issues/22)) ([e077d4f](https://github.com/cikick/cikick/commit/e077d4fd68571b8ed9422e7a9ebfaf0ac39f1462))
+
 ## [0.8.0](https://github.com/cikick/cikick/compare/core-v0.7.0...core-v0.8.0) (2026-12-08)
 
 
