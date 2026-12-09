@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/cikick/cikick/compare/fleet-v0.7.0...fleet-v0.8.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** interactive prompts for secrets rotate ([#16](https://github.com/cikick/cikick/issues/16)) ([f338c26](https://github.com/cikick/cikick/commit/f338c26ca312c4e170c7179aeed88af899679bd7))
+* **fleet:** show a loader while fetching from GitHub ([#17](https://github.com/cikick/cikick/issues/17)) ([d9d60b1](https://github.com/cikick/cikick/commit/d9d60b18fa534ffee58d2f55f84eec196807f9d8))
+
+
+### Bug Fixes
+
+* **fleet:** resolve relative config path against cwd when loading .ts config ([#18](https://github.com/cikick/cikick/issues/18)) ([c5fcf48](https://github.com/cikick/cikick/commit/c5fcf48385e5e03542ef52de4a2f8c261d8ea87b))
+
 ## [0.7.0](https://github.com/cikick/cikick/compare/fleet-v0.6.1...fleet-v0.7.0) (2026-12-08)
 
 
