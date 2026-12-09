@@ -302,6 +302,107 @@ describe('cli', () => {
   });
 });
 
+describe('cli interactive rotate', () => {
+  const setup = async (repos: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
+    const file = join(dir, 'cikick.fleet.json');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(file, JSON.stringify({ repos }));
+    return file;
+  };
+  const fakePrompts = (answers: { input?: string[]; password?: string; checkbox?: string[]; confirm?: boolean }) => {
+    const seen: string[] = [];
+    const input = [...(answers.input ?? [])];
+    return {
+      seen,
+      prompts: {
+        input: async (m: string) => (seen.push(m), input.shift() ?? ''),
+        password: async (m: string) => (seen.push(m), answers.password ?? ''),
+        checkbox: async (m: string, c: string[]) => (seen.push(`${m}: ${c.join(',')}`), answers.checkbox ?? []),
+        confirm: async (m: string) => (seen.push(m), answers.confirm ?? false),
+      },
+    };
+  };
+
+  it('prompts for name, env, repos and value, then writes to the chosen repos on confirm', async () => {
+    const file = await setup(['acme/a', 'acme/b', 'acme/c']);
+    await sodium.ready;
+    const key = sodium.to_base64(sodium.crypto_box_keypair().publicKey, sodium.base64_variants.ORIGINAL);
+    const client = mockClient({
+      'GET /repos/{owner}/{repo}/environments/{environment_name}/secrets/public-key': { key, key_id: 'k' },
+      'PUT /repos/{owner}/{repo}/environments/{environment_name}/secrets/{secret_name}': { __status: 201, data: {} },
+    });
+    const lines: string[] = [];
+    const { prompts, seen } = fakePrompts({
+      input: ['TOK', 'prod'],
+      password: 's3cret',
+      checkbox: ['acme/a', 'acme/c'],
+      confirm: true,
+    });
+    await buildProgram({ client, out: (s) => lines.push(s), prompts }).parseAsync([
+      'node',
+      'x',
+      '-c',
+      file,
+      'secrets',
+      'rotate',
+    ]);
+    expect(seen.find((m) => m.startsWith('Repositories'))).toContain('acme/a,acme/b,acme/c');
+    const puts = client.calls.filter((c) => c.route.startsWith('PUT'));
+    expect(puts.map((c) => (c.params as any).repo)).toEqual(['a', 'c']);
+    expect(lines.join('\n')).not.toContain('s3cret');
+  });
+
+  it('writes nothing when the confirmation is declined, and requires at least one repo', async () => {
+    const file = await setup(['acme/a', 'acme/b']);
+    const client = mockClient({});
+    const run = (p: ReturnType<typeof fakePrompts>['prompts']) =>
+      buildProgram({ client, out: () => {}, prompts: p }).parseAsync([
+        'node',
+        'x',
+        '-c',
+        file,
+        'secrets',
+        'rotate',
+        'TOK',
+      ]);
+    await run(fakePrompts({ password: 'v', checkbox: ['acme/a'], confirm: false }).prompts);
+    expect(client.calls).toHaveLength(0);
+    await expect(run(fakePrompts({ password: 'v', checkbox: [] }).prompts)).rejects.toThrow(/No repositories/);
+  });
+
+  it('skips the repo picker when --repos is given and never prompts when a value flag is used', async () => {
+    const file = await setup(['acme/a', 'acme/b']);
+    const client = mockClient({});
+    const { prompts, seen } = fakePrompts({ password: 'v', confirm: false });
+    await buildProgram({ client, out: () => {}, prompts }).parseAsync([
+      'node',
+      'x',
+      '-c',
+      file,
+      'secrets',
+      'rotate',
+      'TOK',
+      '--repos',
+      'acme/b',
+    ]);
+    expect(seen.some((m) => m.startsWith('Repositories'))).toBe(false);
+    const { prompts: p2, seen: s2 } = fakePrompts({});
+    await buildProgram({ client, out: () => {}, env: { V: 'x' }, prompts: p2 }).parseAsync([
+      'node',
+      'x',
+      '-c',
+      file,
+      'secrets',
+      'rotate',
+      'TOK',
+      '--value-from-env',
+      'V',
+    ]);
+    expect(s2).toEqual([]);
+  });
+});
+
 describe('cikick.fleet.ts', () => {
   it('loads a TS config, resolves names, refuses to save code, md dedents', async () => {
     const { writeFileSync } = await import('node:fs');

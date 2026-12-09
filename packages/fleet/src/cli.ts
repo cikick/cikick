@@ -24,6 +24,28 @@ export interface CliDeps {
   env?: NodeJS.ProcessEnv;
   /** interactive checkbox: returns chosen repo names */
   choose?: (choices: { name: string; checked: boolean }[]) => Promise<string[]>;
+  /** interactive prompts for `secrets rotate` (default: @inquirer/prompts). Presence forces interactive mode. */
+  prompts?: RotatePrompts;
+}
+
+export interface RotatePrompts {
+  input(message: string): Promise<string>;
+  /** masked input */
+  password(message: string): Promise<string>;
+  /** multi-select; returns the chosen values */
+  checkbox(message: string, choices: string[]): Promise<string[]>;
+  confirm(message: string): Promise<boolean>;
+}
+
+async function inquirerPrompts(): Promise<RotatePrompts> {
+  const p = await import('@inquirer/prompts');
+  return {
+    input: (message) => p.input({ message }),
+    password: (message) => p.password({ message, mask: '*' }),
+    checkbox: (message, choices) =>
+      p.checkbox({ message, pageSize: 20, choices: choices.map((c) => ({ value: c, name: c })) }),
+    confirm: (message) => p.confirm({ message, default: false }),
+  };
 }
 
 const list = (v: string, prev: string[] = []) => [
@@ -164,18 +186,52 @@ export function buildProgram(deps: CliDeps = {}): Command {
   });
   narrow(
     secrets
-      .command('rotate <name>')
-      .description('seal and PUT a secret value to each target (dry-run unless --yes)')
+      .command('rotate [name]')
+      .description(
+        'seal and PUT a secret value to each target (dry-run unless --yes; prompts when run without a value)',
+      )
       .option('--env <environment>', 'environment-scoped secret')
       .option('--value-from-env <var>', 'read the value from this environment variable')
       .option('--value-from-stdin', 'read the value from stdin')
       .option('--yes', 'actually write'),
-  ).action(async (name: string, o) => {
-    if (!!o.valueFromEnv === !!o.valueFromStdin)
+  ).action(async (nameArg: string | undefined, o) => {
+    if (o.valueFromEnv && o.valueFromStdin)
       throw new Error('Specify exactly one of --value-from-env or --value-from-stdin');
-    const ts = await targets(o);
+    const hasValue = !!o.valueFromEnv || !!o.valueFromStdin;
+    const interactive = !hasValue && (!!deps.prompts || !!process.stdin.isTTY);
+    if (!hasValue && !interactive)
+      throw new Error(
+        'Specify exactly one of --value-from-env or --value-from-stdin (or run in a terminal to be prompted)',
+      );
+    const ask = interactive ? (deps.prompts ?? (await inquirerPrompts())) : undefined;
+
+    let name = nameArg;
+    let environment: string | undefined = o.env;
+    if (!name && ask) {
+      name = (await ask.input('Secret name')).trim();
+      if (environment === undefined)
+        environment = (await ask.input('Environment (blank for repo-scoped)')).trim() || undefined;
+    }
+    if (!name) throw new Error('Secret name is required');
+
+    const cfg = await loadConfig(cfgPath());
+    let ts: string[];
+    if (ask && !o.repos?.length && !o.group) {
+      // nothing narrowed on the command line: let the user pick which selected repos to change
+      const chosen = await ask.checkbox(`Repositories to update ${name}`, resolveTargets(cfg));
+      if (!chosen.length) throw new Error('No repositories chosen');
+      ts = resolveTargets(cfg, { repos: chosen });
+    } else {
+      ts = await targets(o);
+    }
+
     let value: string;
-    if (o.valueFromEnv) {
+    if (ask) {
+      value = await ask.password(
+        `Value for ${name} (applied to ${ts.length} repositor${ts.length === 1 ? 'y' : 'ies'})`,
+      );
+      if (!value) throw new Error('No value entered');
+    } else if (o.valueFromEnv) {
       const v = (deps.env ?? process.env)[o.valueFromEnv];
       if (v === undefined || v === '') throw new Error(`Environment variable ${o.valueFromEnv} is empty or unset`);
       value = v;
@@ -183,15 +239,23 @@ export function buildProgram(deps: CliDeps = {}): Command {
       value = (deps.readStdin ?? (() => readFileSync(0, 'utf8')))().replace(/\r?\n$/, '');
       if (!value) throw new Error('No value on stdin');
     }
-    const res = await rotateSecret(client(), ts, { name, environment: o.env, value, dryRun: !o.yes });
-    if (!o.yes) {
-      const steps = rotationSteps(await loadConfig(cfgPath()), ts, name, o.env);
+
+    let yes = !!o.yes;
+    if (!yes) {
+      const plan = await rotateSecret(client(), ts, { name, environment, value, dryRun: true });
+      const steps = rotationSteps(cfg, ts, name, environment);
       if (steps) {
         out(pc.bold(`Rotation steps for ${name}:`));
         for (const l of formatRotation(steps)) out(`  ${l}`);
       }
-      out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
+      for (const r of plan)
+        out(`${r.status.padEnd(8)} ${r.repo} ${r.environment ? `env:${r.environment}/` : ''}${r.name}`);
+      // an explicit confirmation in the interactive flow stands in for --yes
+      if (ask && (await ask.confirm(`Write ${name} to ${ts.length} repositor${ts.length === 1 ? 'y' : 'ies'}?`)))
+        yes = true;
+      else return void out(pc.dim('Dry run: nothing written. Re-run with --yes to rotate.'));
     }
+    const res = await rotateSecret(client(), ts, { name, environment, value, dryRun: false });
     for (const r of res)
       out(
         `${r.status.padEnd(8)} ${r.repo} ${r.environment ? `env:${r.environment}/` : ''}${r.name}${r.error ? ` (${r.error})` : ''}`,

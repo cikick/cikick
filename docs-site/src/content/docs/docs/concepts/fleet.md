@@ -72,11 +72,13 @@ Lists secret **names and ages** (GitHub's `updated_at`) for repo-level and envir
 
 The command exits 1 if any row is `stale`, `missing` or `untracked-stale`. Per-repo API errors are printed but do not set the exit code by themselves. `--json` for machine output.
 
-### `secrets rotate <NAME>`
+### `secrets rotate [NAME]`
 
 Writes one new value to the same secret in every target repo. The value comes from exactly one of `--value-from-env VAR` or `--value-from-stdin` (never as a command-line argument). Use `--env <environment>` for an environment secret; otherwise it is a repo secret.
 
 For each repo it fetches the repo's (or environment's) public key, encrypts the value with a libsodium sealed box (`crypto_box_seal`), and PUTs the ciphertext with the key id. This is what GitHub's API requires; the plaintext leaves your machine only inside that encrypted payload, and results never contain the value. **Dry run unless `--yes`**: without it every target prints `planned`. Results are `created`, `updated` or `failed`; any failure exits 1.
+
+**Interactive mode.** In a terminal, with neither `--value-from-env` nor `--value-from-stdin`, it prompts instead: the secret name (if omitted) and environment, a multi-select of the selected repos to update (skipped when `--repos` or `--group` is given; nothing is pre-checked), and the value as masked input. It then prints the plan and asks for confirmation; answering yes stands in for `--yes`, anything else writes nothing. The same value goes to every repo you tick, so run it again for a secret with a different value per repo.
 
 Rotation does not consult `secretPolicies`; it acts on the targets you narrow to.
 
