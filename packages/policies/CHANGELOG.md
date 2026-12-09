@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.3](https://github.com/cikick/cikick/compare/policies-v0.7.2...policies-v0.7.3) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.9.0
+
 ## [0.7.2](https://github.com/cikick/cikick/compare/policies-v0.7.1...policies-v0.7.2) (2026-12-08)
 
 

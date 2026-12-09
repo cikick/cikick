@@ -1,7 +1,7 @@
 {
-  "packages/core": "0.8.0",
-  "packages/cli": "0.7.1",
-  "packages/policies": "0.7.2",
-  "packages/fleet": "0.8.0",
-  "packages/workflows": "0.10.0"
+  "packages/core": "0.9.0",
+  "packages/cli": "0.7.2",
+  "packages/policies": "0.7.3",
+  "packages/fleet": "0.9.0",
+  "packages/workflows": "0.11.0"
 }

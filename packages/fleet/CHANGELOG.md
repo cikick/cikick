@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0](https://github.com/cikick/cikick/compare/fleet-v0.8.0...fleet-v0.9.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** fromSecret builds secret policies from workflow package definitions ([#22](https://github.com/cikick/cikick/issues/22)) ([e077d4f](https://github.com/cikick/cikick/commit/e077d4fd68571b8ed9422e7a9ebfaf0ac39f1462))
+
+
+### Performance Improvements
+
+* **fleet:** bounded concurrency, throttling/retry and ETag cache for GitHub lookups ([#20](https://github.com/cikick/cikick/issues/20)) ([8700aa4](https://github.com/cikick/cikick/commit/8700aa4204df6364adaf898706e2063f879dabd0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @cikick/core bumped to 0.9.0
+
 ## [0.8.0](https://github.com/cikick/cikick/compare/fleet-v0.7.0...fleet-v0.8.0) (2026-12-09)
 
 
