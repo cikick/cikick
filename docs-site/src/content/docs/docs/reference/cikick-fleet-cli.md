@@ -57,6 +57,8 @@ Repositories are scanned in parallel (default 8 at a time; per-repo requests als
 
 GET requests use conditional requests (ETag / `If-None-Match`): unchanged resources return `304` and are served from the cache, which GitHub does not count against the rate limit. The cache lives in memory for one run; set `CIKICK_FLEET_CACHE_DIR` to keep it between runs (git-ignore that directory). Primary and secondary rate limits are retried up to 2 times, with a warning on stderr.
 
+`inventory` (and `report`) batch reads with GraphQL: 25 repositories per query fetch `cikick.lock.json` and every `.github/workflows` file at once, instead of 2 + N REST requests per repository. Missing repositories, truncated or binary files and any query failure fall back to the REST path for just the affected items, so results are identical. Settings reads (rulesets, branch protection) stay on REST.
+
 ## Shared narrowing options
 
 `inventory`, `settings diff`, `settings apply`, `secrets report`, `secrets rotate` and `report` accept:

@@ -12,6 +12,11 @@ export interface GitHubClient {
   request(route: string, params?: Record<string, unknown>): Promise<{ status: number; data: any }>;
   /** Follows pagination and returns the flattened items (wrapped payloads such as `{secrets: []}` are unwrapped). */
   paginate(route: string, params?: Record<string, unknown>): Promise<any[]>;
+  /**
+   * Optional GraphQL transport used to batch reads. On partial failure it rejects with an error carrying the
+   * partial `data` and the `errors` list (as Octokit's GraphqlResponseError does).
+   */
+  graphql?(query: string, variables?: Record<string, unknown>): Promise<any>;
 }
 
 export function tokenFromEnv(env: NodeJS.ProcessEnv = process.env): string {
@@ -70,6 +75,7 @@ export function createClient(token: string = tokenFromEnv(), opts: CreateClientO
   return {
     request: (route, params) => octokit.request(route, params as any) as Promise<{ status: number; data: any }>,
     paginate: (route, params) => octokit.paginate(route, { per_page: 100, ...params } as any) as Promise<any[]>,
+    graphql: (query, variables) => octokit.graphql(query, variables as any) as Promise<any>,
   };
 }
 

@@ -36,3 +36,16 @@ export const b64 = (s: string) => Buffer.from(s).toString('base64');
 export const notFound = () => {
   throw Object.assign(new Error('Not Found'), { status: 404 });
 };
+
+/** Adds a `graphql` handler to a mock client; records queries/variables in `gql`. */
+export function withGraphql<T extends GitHubClient>(
+  client: T,
+  handler: (query: string, variables: Record<string, any>) => any,
+): T & { gql: { query: string; variables: Record<string, any> }[] } {
+  const gql: { query: string; variables: Record<string, any> }[] = [];
+  (client as GitHubClient).graphql = async (query, variables = {}) => {
+    gql.push({ query, variables: variables as any });
+    return handler(query, variables as any);
+  };
+  return Object.assign(client, { gql });
+}
