@@ -1,5 +1,6 @@
 import { GENERATED_HEADER, LOCKFILE_NAME, type Lockfile } from '@cikick/core';
 import { getOrUndefined, errMessage, type GitHubClient } from './client.js';
+import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import { parseRepo } from './selection.js';
 
 export interface WorkflowInfo {
@@ -71,11 +72,18 @@ async function readText(client: GitHubClient, owner: string, repo: string, path:
   return decodeFile(data);
 }
 
-export async function inventoryRepo(client: GitHubClient, full: string): Promise<RepoInventory> {
+export async function inventoryRepo(
+  client: GitHubClient,
+  full: string,
+  opts: ScanOptions = {},
+): Promise<RepoInventory> {
   const { owner, repo } = parseRepo(full);
   const res: RepoInventory = { repo: full, adopted: false, packages: {}, workflows: [], unpinnedCount: 0 };
   try {
-    const lockText = await readText(client, owner, repo, LOCKFILE_NAME);
+    const [lockText, dir] = await Promise.all([
+      readText(client, owner, repo, LOCKFILE_NAME),
+      getOrUndefined(client, 'GET /repos/{owner}/{repo}/contents/{path}', { owner, repo, path: '.github/workflows' }),
+    ]);
     if (lockText !== undefined) {
       try {
         const lock = JSON.parse(lockText) as Lockfile;
@@ -86,16 +94,11 @@ export async function inventoryRepo(client: GitHubClient, full: string): Promise
         res.error = `${LOCKFILE_NAME} is not valid JSON`;
       }
     }
-    const dir = await getOrUndefined(client, 'GET /repos/{owner}/{repo}/contents/{path}', {
-      owner,
-      repo,
-      path: '.github/workflows',
-    });
     const files = (Array.isArray(dir) ? dir : []).filter((f: any) => f.type === 'file' && /\.ya?ml$/i.test(f.name));
-    for (const f of files) {
-      const text = await readText(client, owner, repo, f.path ?? `.github/workflows/${f.name}`);
-      res.workflows.push(analyzeWorkflow(f.path ?? `.github/workflows/${f.name}`, text ?? ''));
-    }
+    res.workflows = await mapLimit(files, normalizeConcurrency(opts.concurrency), async (f: any) => {
+      const path = f.path ?? `.github/workflows/${f.name}`;
+      return analyzeWorkflow(path, (await readText(client, owner, repo, path)) ?? '');
+    });
     res.unpinnedCount = res.workflows.reduce((n, w) => n + w.unpinned.length, 0);
   } catch (e) {
     res.error = errMessage(e);
@@ -145,8 +148,11 @@ export function summarizePackages(repos: RepoInventory[]): PackageSummary[] {
     });
 }
 
-export async function inventory(client: GitHubClient, targets: string[]): Promise<InventoryResult> {
-  const repos: RepoInventory[] = [];
-  for (const t of targets) repos.push(await inventoryRepo(client, t));
+export async function inventory(
+  client: GitHubClient,
+  targets: string[],
+  opts: ScanOptions = {},
+): Promise<InventoryResult> {
+  const repos = await mapLimit(targets, normalizeConcurrency(opts.concurrency), (t) => inventoryRepo(client, t, opts));
   return { repos, packages: summarizePackages(repos) };
 }

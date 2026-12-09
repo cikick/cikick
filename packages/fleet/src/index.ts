@@ -1,5 +1,7 @@
 export * from './types.js';
 export * from './client.js';
+export * from './concurrency.js';
+export * from './etag-cache.js';
 export * from './config.js';
 export * from './selection.js';
 export * from './select.js';

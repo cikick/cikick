@@ -1,5 +1,6 @@
 import sodium from 'libsodium-wrappers';
 import { errMessage, getOrUndefined, type GitHubClient } from './client.js';
+import { mapLimit, normalizeConcurrency, type ScanOptions } from './concurrency.js';
 import { parseRepo, resolveTargets } from './selection.js';
 import { sh } from '@cikick/core';
 import type { FleetConfig, Rotation, SecretPolicy } from './types.js';
@@ -43,26 +44,41 @@ interface FoundSecret {
   updated_at: string;
 }
 
-export async function listRepoSecrets(client: GitHubClient, full: string): Promise<FoundSecret[]> {
+export interface ListSecretsOptions extends ScanOptions {
+  /** List environments and their secrets (default true). Skipped when no policy needs them. */
+  includeEnvironments?: boolean;
+}
+
+export async function listRepoSecrets(
+  client: GitHubClient,
+  full: string,
+  opts: ListSecretsOptions = {},
+): Promise<FoundSecret[]> {
   const { owner, repo } = parseRepo(full);
   const found: FoundSecret[] = [];
-  const repoSecrets = await client.paginate('GET /repos/{owner}/{repo}/actions/secrets', { owner, repo });
+  const envsP =
+    opts.includeEnvironments === false
+      ? Promise.resolve([] as any[])
+      : client.paginate('GET /repos/{owner}/{repo}/environments', { owner, repo }).catch((e) => {
+          if ((e as { status?: number }).status !== 404) throw e;
+          return [] as any[];
+        });
+  const [repoSecrets, envs] = await Promise.all([
+    client.paginate('GET /repos/{owner}/{repo}/actions/secrets', { owner, repo }),
+    envsP,
+  ]);
   for (const s of repoSecrets) found.push({ name: s.name, scope: 'repo', updated_at: s.updated_at });
-  let envs: any[] = [];
-  try {
-    envs = await client.paginate('GET /repos/{owner}/{repo}/environments', { owner, repo });
-  } catch (e) {
-    if ((e as { status?: number }).status !== 404) throw e;
-  }
-  for (const env of envs) {
-    const secrets = await client.paginate('GET /repos/{owner}/{repo}/environments/{environment_name}/secrets', {
+  const envSecrets = await mapLimit(envs, normalizeConcurrency(opts.concurrency), (env) =>
+    client.paginate('GET /repos/{owner}/{repo}/environments/{environment_name}/secrets', {
       owner,
       repo,
       environment_name: env.name,
-    });
-    for (const s of secrets)
+    }),
+  );
+  envs.forEach((env, i) => {
+    for (const s of envSecrets[i])
       found.push({ name: s.name, scope: 'env', environment: env.name, updated_at: s.updated_at });
-  }
+  });
   return found;
 }
 
@@ -80,20 +96,22 @@ export async function secretsReport(
   client: GitHubClient,
   config: FleetConfig,
   targets: string[],
-  opts: { now?: Date; maxAgeDays?: number } = {},
+  opts: { now?: Date; maxAgeDays?: number; concurrency?: number } = {},
 ): Promise<SecretsReport> {
   const now = opts.now ?? new Date();
   const defaultMax = opts.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
   const policies = config.secretPolicies ?? [];
-  const rows: SecretRow[] = [];
-  const errors: SecretsReport['errors'] = [];
-  for (const repo of targets) {
+  const perRepo = await mapLimit(targets, normalizeConcurrency(opts.concurrency), async (repo) => {
+    const rows: SecretRow[] = [];
     let found: FoundSecret[];
     try {
-      found = await listRepoSecrets(client, repo);
+      // environments are only listed when some policy for this repo targets env scope
+      const includeEnvironments = policies.some(
+        (p) => p.scope === 'env' && policyTargets(config, p, [repo]).length > 0,
+      );
+      found = await listRepoSecrets(client, repo, { includeEnvironments, concurrency: opts.concurrency });
     } catch (e) {
-      errors.push({ repo, error: errMessage(e) });
-      continue;
+      return { rows, error: errMessage(e) };
     }
     const matched = new Set<FoundSecret>();
     for (const p of policies) {
@@ -131,7 +149,13 @@ export async function secretsReport(
         status: a > defaultMax ? 'untracked-stale' : 'untracked',
       });
     }
-  }
+    return { rows, error: undefined as string | undefined };
+  });
+  const rows = perRepo.flatMap((r) => r.rows);
+  const errors: SecretsReport['errors'] = [];
+  perRepo.forEach((r, i) => {
+    if (r.error !== undefined) errors.push({ repo: targets[i], error: r.error });
+  });
   return { now: now.toISOString(), rows, errors };
 }
 

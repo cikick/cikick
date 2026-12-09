@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 import { createClient, type GitHubClient } from './client.js';
+import { resolveConcurrency } from './concurrency.js';
 import { loadConfig, loadConfigOrEmpty, resolveConfigPath, saveConfig } from './config.js';
 import { inventory } from './inventory.js';
 import { withLoader } from './loader.js';
@@ -49,6 +50,12 @@ async function inquirerPrompts(): Promise<RotatePrompts> {
   };
 }
 
+const parseConcurrency = (v: string): number => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new InvalidArgumentError('expected an integer >= 1');
+  return n;
+};
+
 const list = (v: string, prev: string[] = []) => [
   ...prev,
   ...v
@@ -73,6 +80,15 @@ export function buildProgram(deps: CliDeps = {}): Command {
     const repos = o.repos?.flatMap((r) => r.split(',')).filter(Boolean);
     return resolveTargets(await loadConfig(cfgPath()), { repos, group: o.group });
   };
+  /** Commands that scan many repos in parallel. */
+  const scan = (c: Command) =>
+    c.option(
+      '--concurrency <n>',
+      'max parallel GitHub lookups (default: "concurrency" in the fleet config, else 8)',
+      parseConcurrency,
+    );
+  const conc = (o: { concurrency?: number }, cfg: { concurrency?: number }) =>
+    resolveConcurrency(o.concurrency, cfg.concurrency);
 
   program
     .command('select')
@@ -82,6 +98,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
     .option('--add <repos...>', 'add repos non-interactively', list)
     .option('--remove <repos...>', 'remove repos non-interactively', list)
     .option('--group <name>', 'also assign to / edit this group')
+    .option('--concurrency <n>', 'max parallel repository checks (default 8)', parseConcurrency)
     .action(async (o) => {
       if (/\.[mc]?[jt]s$/.test(cfgPath()))
         throw new Error(`${cfgPath()} is code: edit "repos"/"groups" there by hand; select only writes JSON configs.`);
@@ -89,7 +106,12 @@ export function buildProgram(deps: CliDeps = {}): Command {
       let next;
       if (o.add || o.remove) {
         next = await withLoader('Checking repositories on GitHub…', () =>
-          selectNonInteractive(client(), cfg, { add: o.add, remove: o.remove, group: o.group }),
+          selectNonInteractive(
+            client(),
+            cfg,
+            { add: o.add, remove: o.remove, group: o.group },
+            { concurrency: conc(o, cfg) },
+          ),
         );
       } else {
         const admin = await withLoader('Fetching repositories from GitHub…', () =>
@@ -115,12 +137,18 @@ export function buildProgram(deps: CliDeps = {}): Command {
       out(`Selected ${next.repos.length} repositor${next.repos.length === 1 ? 'y' : 'ies'} in ${cfgPath()}`);
     });
 
-  narrow(
-    program.command('inventory').description('lock files, workflows, unpinned actions').option('--json', 'JSON output'),
+  scan(
+    narrow(
+      program
+        .command('inventory')
+        .description('lock files, workflows, unpinned actions')
+        .option('--json', 'JSON output'),
+    ),
   ).action(async (o) => {
+    const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
     const res = await withLoader(`Fetching inventory for ${ts.length} repositories from GitHub…`, () =>
-      inventory(client(), ts),
+      inventory(client(), ts, { concurrency: conc(o, cfg) }),
     );
     if (o.json) return out(JSON.stringify(res, null, 2));
     for (const r of res.repos) {
@@ -143,11 +171,11 @@ export function buildProgram(deps: CliDeps = {}): Command {
   });
 
   const settings = program.command('settings').description('settings drift against settingsPolicy');
-  narrow(settings.command('diff').description('show drift')).action(async (o) => {
+  scan(narrow(settings.command('diff').description('show drift'))).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
     const diffs = await withLoader('Fetching repository settings from GitHub…', () =>
-      settingsDiff(client(), ts, cfg.settingsPolicy),
+      settingsDiff(client(), ts, cfg.settingsPolicy, { concurrency: conc(o, cfg) }),
     );
     for (const r of diffs) {
       out(pc.bold(r.repo) + (r.error ? pc.red(`  error: ${r.error}`) : ''));
@@ -158,13 +186,15 @@ export function buildProgram(deps: CliDeps = {}): Command {
       }
     }
   });
-  narrow(
-    settings.command('apply').description('apply policy (dry-run unless --yes)').option('--yes', 'actually apply'),
+  scan(
+    narrow(
+      settings.command('apply').description('apply policy (dry-run unless --yes)').option('--yes', 'actually apply'),
+    ),
   ).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
     const res = await withLoader(o.yes ? 'Applying settings on GitHub…' : 'Checking settings on GitHub…', () =>
-      settingsApply(client(), ts, cfg.settingsPolicy, { dryRun: !o.yes }),
+      settingsApply(client(), ts, cfg.settingsPolicy, { dryRun: !o.yes, concurrency: conc(o, cfg) }),
     );
     if (res.dryRun) out(pc.dim('Dry run: nothing changed. Re-run with --yes to apply.'));
     for (const a of res.actions)
@@ -177,17 +207,19 @@ export function buildProgram(deps: CliDeps = {}): Command {
   });
 
   const secrets = program.command('secrets').description('secret age report and rotation');
-  narrow(
-    secrets
-      .command('report')
-      .description('secret staleness')
-      .option('--json', 'JSON output')
-      .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS)),
+  scan(
+    narrow(
+      secrets
+        .command('report')
+        .description('secret staleness')
+        .option('--json', 'JSON output')
+        .option('--max-age <days>', 'max age for untracked secrets', String(DEFAULT_MAX_AGE_DAYS)),
+    ),
   ).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
     const rep = await withLoader('Fetching secrets metadata from GitHub…', () =>
-      secretsReport(client(), cfg, ts, { maxAgeDays: Number(o.maxAge) }),
+      secretsReport(client(), cfg, ts, { maxAgeDays: Number(o.maxAge), concurrency: conc(o, cfg) }),
     );
     if (o.json) return out(JSON.stringify(rep, null, 2));
     for (const r of rep.rows) {
@@ -284,15 +316,19 @@ export function buildProgram(deps: CliDeps = {}): Command {
     if (res.some((r) => r.status === 'failed')) process.exitCode = 1;
   });
 
-  narrow(
-    program
-      .command('report')
-      .description('write a static HTML dashboard')
-      .requiredOption('--html <file>', 'output file'),
+  scan(
+    narrow(
+      program
+        .command('report')
+        .description('write a static HTML dashboard')
+        .requiredOption('--html <file>', 'output file'),
+    ),
   ).action(async (o) => {
     const cfg = await loadConfig(cfgPath());
     const ts = await targets(o);
-    await withLoader('Fetching data from GitHub for the report…', () => writeHtmlReport(client(), cfg, ts, o.html));
+    await withLoader('Fetching data from GitHub for the report…', () =>
+      writeHtmlReport(client(), cfg, ts, o.html, { concurrency: conc(o, cfg) }),
+    );
     out(`Wrote ${o.html}`);
   });
 

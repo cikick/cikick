@@ -42,6 +42,7 @@ export default defineFleet({
 | `groups`         | `Record<string, string[]>` | no       | Named subsets of `repos`. Every member must be in `repos`.                               |
 | `settingsPolicy` | `SettingsPolicy`           | no       | Desired repository Actions settings.                                                     |
 | `secretPolicies` | `SecretPolicy[]`           | no       | Expected secrets and maximum ages.                                                       |
+| `concurrency`    | integer >= 1               | no       | Max parallel GitHub lookups (default 8). Overridden by `--concurrency`.                  |
 
 Unknown top-level keys are ignored by validation and dropped when `saveConfig` rewrites the file. `saveConfig` writes `repos` sorted, then `groups` (only if non-empty), `settingsPolicy`, `secretPolicies`, as 2-space JSON with a trailing newline.
 

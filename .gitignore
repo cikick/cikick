@@ -5,3 +5,6 @@ coverage
 
 # Astro generated
 docs-site/.astro/
+
+# cikick-fleet on-disk ETag cache (CIKICK_FLEET_CACHE_DIR)
+.cikick-fleet-cache/
