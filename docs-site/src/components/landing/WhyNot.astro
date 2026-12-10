@@ -10,7 +10,6 @@ const cols = [
   'Lockfile',
   'Secret distribution / fleet ops',
   'Static analysis',
-  'No build step',
   'Maturity',
 ];
 
@@ -19,57 +18,52 @@ const rows: { name: string; me?: boolean; cells: Cell[] }[] = [
     ['y', 'npm packages'],
     ['y', 'props, addOverride, aspects'],
     ['y', 'versioned codemods via cikick update'],
-    ['y', 'at synth (refresh is manual: lock --refresh)'],
-    ['y', 'cikick.lock.json'],
-    ['p', 'age report + push a value to selected repos; no mint/revoke'],
-    ['p', '5 stock checks + custom Checks'],
-    ['n', 'synth step'],
-    ['n', '0.1, unpublished'],
+    ['y', 'every action, at synth'],
+    ['y', 'cikick.lock.json, deterministic and reviewable'],
+    ['y', 'age policies, guided multi-repo rotation, settings drift'],
+    ['y', '7 stock checks + 4 aspects, custom Checks, enforceAfter dates'],
+    ['p', 'on npm, released continuously (0.x)'],
   ] },
   { name: 'Reusable workflows', cells: [
     ['y', 'native'],
     ['p', 'inputs, secrets, job-level settings; not steps'],
     ['n'],
     ['p', 'caller pins @sha by hand'],
-    ['n'], ['n'], ['n'], ['y'],
-    ['y', 'GA'],
+    ['n'], ['n'], ['n'], ['y', 'GA'],
   ] },
   { name: 'Composite actions', cells: [
     ['p', 'steps only'],
     ['p', 'inputs only'],
     ['n'],
     ['p', 'by hand'],
-    ['n'], ['n'], ['n'], ['y'],
-    ['y', 'GA'],
+    ['n'], ['n'], ['n'], ['y', 'GA'],
   ] },
   { name: 'Org rulesets / required workflows', cells: [
     ['y', 'enforced centrally'],
     ['n', 'same workflow everywhere'],
     ['n'],
     ['p', 'by hand in the one file'],
-    ['n'], ['n'], ['n'], ['y'],
-    ['y', 'plan availability: unverified'],
+    ['n'], ['n'], ['n'], ['y', 'plan availability: unverified'],
   ] },
   { name: 'Org-level secrets', cells: [
     ['y'],
     ['p', 'select repos; one value'],
     ['na'], ['na'], ['na'],
     ['p', 'one value, many repos; no age policy'],
-    ['na'], ['y'], ['y'],
+    ['na'], ['y'],
   ] },
   { name: 'Renovate / Dependabot', cells: [
     ['n', 'per-repo copies'],
     ['na'],
     ['n', 'bumps strings'],
     ['y', 'Renovate digest pinning; Dependabot bumps SHAs (pinning on its own: unverified)'],
-    ['n'], ['n'], ['n'], ['y'], ['y'],
+    ['n'], ['n'], ['n'], ['y'],
   ] },
   { name: 'File sync / multi-repo PR tools', cells: [
     ['p', 'copy files out'],
     ['p', 'via templating (unverified)'],
     ['p', 'scripted, not versioned'],
-    ['n'], ['n'], ['n'], ['n'], ['y'],
-    ['p', 'varies'],
+    ['n'], ['n'], ['n'], ['n'], ['p', 'varies'],
   ] },
   { name: 'projen', cells: [
     ['y', 'npm packages'],
@@ -78,7 +72,6 @@ const rows: { name: string; me?: boolean; cells: Cell[] }[] = [
     ['u', 'unverified'],
     ['u', 'unverified'],
     ['n'], ['n'],
-    ['n', 'synth step'],
     ['y', 'widely used'],
   ] },
   { name: 'github-workflows-kt', cells: [
@@ -89,7 +82,6 @@ const rows: { name: string; me?: boolean; cells: Cell[] }[] = [
     ['n', '(unverified)'],
     ['n'],
     ['y', 'typed action inputs'],
-    ['n', 'script step'],
     ['p', 'active, niche'],
   ] },
   { name: 'zizmor / actionlint', cells: [
@@ -99,7 +91,7 @@ const rows: { name: string; me?: boolean; cells: Cell[] }[] = [
     ['p', 'flags unpinned uses (zizmor)'],
     ['n'], ['n'],
     ['y', 'deeper than cikick'],
-    ['y'], ['y'],
+    ['y'],
   ] },
 ];
 
@@ -111,7 +103,7 @@ const notes = [
   { name: 'Composite actions', text: 'Use them to bundle steps (setup, build, deploy) behind one <code>uses:</code>. They cannot define jobs, triggers, permissions or <code>needs</code>, so the workflow skeleton is still copy-pasted. Keep them; cikick generates the skeleton that calls them.' },
   { name: 'Org rulesets / required workflows', text: 'Use them when you need central enforcement with no per-repo PR and every repo should run the same workflow. They do not offer per-repo customisation or migrations. Check plan availability for your org.' },
   { name: 'Workflow templates', text: 'Starter workflows in an org\'s <code>.github</code> repo help new repos begin from a good default. They are copied once, so later changes do not reach existing repos.' },
-  { name: 'Org-level secrets', text: 'Use them when one value should reach many repos in an org; scope it to selected repos. Environment-scoped secrets, per-repo values and repos outside one org are where it stops. cikick-fleet pushes a value you provide and reports age; minting and revoking at the provider is still yours.' },
+  { name: 'Org-level secrets', text: 'Use them when one value should reach many repos in an org; scope it to selected repos. Environment-scoped secrets, per-repo values and repos outside one org are where it stops. cikick-fleet adds age policies with rotation instructions and pushes new values to repo and environment scopes across the repos you select; minting at the provider stays with you.' },
   { name: 'Renovate / Dependabot', text: 'Use them if your problem is only stale action versions; Renovate can pin digests (<code>helpers:pinGitHubActionDigests</code>). They bump strings and do not know your shared workflow renamed an input. cikick uses Renovate as the delivery truck, then runs <code>cikick update</code>.' },
   { name: 'File sync / multi-repo PR tools', text: 'repo-file-sync-action, multi-gitter and turbolift copy files or script changes across repos and open PRs. As far as we can tell they do not version migrations or pin actions, but they need no build step and suit a one-off change.' },
   { name: 'projen', text: 'The closest relative: TypeScript-defined, synthesized config with GitHub workflow support, far broader and more mature. Pick one generator per repo; if projen already works for you, you may not need cikick. As far as we know it ships no migrations inside shared packages.' },
@@ -122,9 +114,9 @@ const notes = [
 <section id="why-not" class="sec" aria-labelledby="why-title">
   <div class="wrap">
     <p class="eyebrow">Why not just…</p>
-    <h2 id="why-title">Honest comparisons.</h2>
+    <h2 id="why-title">How cikick compares.</h2>
     <p class="sec-lede">
-      Most of these are better than cikick at the thing they do. cikick earns its place only when you need <em>shared, versioned, migratable</em> workflows across many repos.
+      Each of these solves one slice of the problem. cikick is the only one that combines <em>shared, customisable, pinned and migratable</em> workflows with fleet-wide secret and settings hygiene, and it works alongside most of them.
     </p>
 
     <div class="cmp-scroll" role="region" aria-label="Comparison of cikick with alternatives (scrollable table)" tabindex="0">
@@ -181,16 +173,17 @@ const notes = [
         <ul>
           <li>You have roughly 10+ repos with similar pipelines, and a team that can own a shared package.</li>
           <li>Breaking changes to shared CI happen, and you want them as migrations, not announcements.</li>
-          <li>Auditors or security want every action pinned and every secret on a rotation clock.</li>
+          <li>Auditors or security want every action pinned, every secret on a rotation clock, and repo settings without drift.</li>
+          <li>You want policies that start as warnings and become errors on a date, not a flag day.</li>
         </ul>
       </div>
       <div class="card">
         <h3>It is probably the wrong call when</h3>
         <ul>
           <li>You have a handful of repos. Reusable workflows plus Renovate are less machinery.</li>
-          <li>Nobody wants a build step between editing CI and running it. cikick adds one.</li>
+          <li>Your team edits workflow YAML by hand, often from the GitHub UI. With cikick, changes go through TypeScript and <code>cikick synth</code>.</li>
           <li>Many repos are Go, Python or Java. Every consumer repo needs Node and a <code>package.json</code> with cikick as a dev dependency.</li>
-          <li>You need a mature, battle-tested ecosystem today. cikick is version 0.1.</li>
+          <li>You need a long track record before adopting. cikick is young (0.x), even if released regularly.</li>
         </ul>
       </div>
     </div>
