@@ -72,7 +72,7 @@ The manifest and fleet policies are **separate** things, and nothing connects th
 - A secret that exists in the repo but matches no policy is reported as `untracked` (or `untracked-stale` past a default age, 180 days unless `--max-age` is given).
 - A secret that a policy names but the repo lacks is reported as `missing`. "Missing" means missing relative to `cikick.fleet.json`, not relative to what the repo's workflows reference.
 
-So `maxAgeDays` in `secret()` is documentation and a machine-readable manifest today. If you want fleet to enforce the same limit, repeat it in `secretPolicies`. You can generate `cikick.fleet.json` policies from the `--json` output with your own script, since the shapes are close (`name`, `scope`, `environment`, `maxAgeDays`).
+So `maxAgeDays` in a plain `secret()` call is documentation and a machine-readable manifest. To have fleet enforce the same limit without repeating it, declare the secret once with `defineSecret` (name, `maxAgeDays`, `rotation` steps), use it in constructs with `secret(this, def)`, and turn it into a policy in `cikick.fleet.ts` with `fromSecret(def, { repos })`. Shared packages export their definitions (for example `NpmToken` from `@cikick/workflows`). See [fleet reference](/cikick/docs/reference/fleet-config/).
 
 :::caution
 The fleet policy accepts only `repo` and `env` scopes. `scope: 'org'` can be declared with `secret()` and shows in the manifest, but fleet cannot report on or rotate organisation secrets. See [Fleet](/cikick/docs/concepts/fleet/).

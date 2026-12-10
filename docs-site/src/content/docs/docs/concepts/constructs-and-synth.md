@@ -21,7 +21,7 @@ App                     root, created by the CLI (id "")
 - `App` takes `{ outdir?, lock? }`. `app.synth()` is shorthand for the `synth()` function with `repoDir` defaulting to `outdir` or the cwd.
 - `Workflow(scope, id, props)` renders to `.github/workflows/<id>.yml`. The file name comes from the construct's own `id`, not its path in the tree. In the example consumer, `new NodeCi(app, 'node', ...)` creates an inner `Workflow` with id `ci`, so the file is `ci.yml`.
 - `workflow.addJob(id, props)` creates a `Job`; the id is the job key in YAML. `needs` accepts job ids or `Job` objects.
-- `job.addStep(props)` creates a `Step` with a generated id (`step-0`, `step-1`, ...). A job with `uses` (a reusable-workflow call) renders `with`/`secrets` and no `steps`.
+- `job.addStep(props)` creates a `Step` with a generated id (`step-0`, `step-1`, ...); `job.addSteps(...steps)` appends several in order. A job with `uses` (a reusable-workflow call) renders `with`/`secrets` and no `steps`.
 - `ActionRef.of('owner/repo[/path]@ref')` parses an action reference. You rarely build one by hand: a `uses` string on a step or job is parsed automatically, and an invalid spec such as `actions/checkout` (no `@ref`) throws when the step is created. Local (`./...`) and `docker://` references are kept as plain strings and never resolved.
 
 Props are camelCase and typed (`pullRequest`, `timeoutMinutes`, `cancelInProgress`, `runsOn`); the renderer converts them to GitHub's names (`pull_request`, `timeout-minutes`, `cancel-in-progress`, `runs-on`). Keys inside `with:` and `env:` pass through unchanged.

@@ -130,6 +130,7 @@ type Permissions = 'read-all' | 'write-all' | Record<string, PermissionLevel>;
 | `permissions`, `needs`                                   | Getter/setter shortcuts to `props`.                                                                                     |
 | `steps: Step[]`                                          | Child steps in order.                                                                                                   |
 | `addStep(step: StepProps): Step`                         | Appends a step (node id `step-<n>`).                                                                                    |
+| `addSteps(...steps: StepProps[]): Step[]`                | Appends several steps in order (`job.addSteps(a, b)` or `job.addSteps(...list)`).                                       |
 | `actionRefs(): ActionRef[]`                              | Refs from `uses` and steps.                                                                                             |
 | `addOverride(path, value)` / `addDeletionOverride(path)` | Path relative to the job object.                                                                                        |
 | `toObject()`                                             | Rendered object.                                                                                                        |
@@ -405,8 +406,18 @@ interface SecretDeclProps {
   maxAgeDays?: number;
   provider?: string;
   description?: string;
+  rotation?: Rotation;
 }
-function secret(scope: IConstruct, name: string, opts?: Partial<Omit<SecretDeclProps, 'name'>>): string;
+type Rotation = string | string[]; // ordered steps, or one Markdown string; never values
+interface SecretDef extends Omit<SecretDeclProps, 'scope'> {
+  scope?: SecretScope;
+}
+function defineSecret<T extends SecretDef>(def: T): Readonly<T>;
+function secret(
+  scope: IConstruct,
+  nameOrDef: string | SecretDef,
+  opts?: Partial<Omit<SecretDeclProps, 'name'>>,
+): string;
 function secretsManifest(app: IConstruct): SecretManifestEntry[];
 interface SecretManifestEntry {
   name;
@@ -415,19 +426,31 @@ interface SecretManifestEntry {
   maxAgeDays?;
   provider?;
   description?;
+  rotation?;
 }
 class SecretDecl extends Construct {
   /* SecretDeclProps as fields */ static isSecretDecl(x);
 }
 ```
 
-`secret(scope, name, opts)` registers a `SecretDecl` on the app root (scope defaults to `'repo'`) and returns the string `${{ secrets.NAME }}`. Repeated calls for the same name, scope and environment share one declaration; later calls fill in `maxAgeDays`, `provider` and `description` only where unset. `secretsManifest` returns all declarations sorted by name, scope, environment, with unset optional fields omitted. See [Secrets](/cikick/docs/concepts/secrets/).
+`secret(scope, name, opts)` registers a `SecretDecl` on the app root (scope defaults to `'repo'`) and returns the string `${{ secrets.NAME }}`. Repeated calls for the same name, scope and environment share one declaration; later calls fill in `maxAgeDays`, `provider`, `description` and `rotation` only where unset. Pass a `SecretDef` instead of a name to reuse a definition; `opts` override its fields. `secretsManifest` returns all declarations sorted by name, scope, environment, with unset optional fields omitted. See [Secrets](/cikick/docs/concepts/secrets/).
 
 ```ts
 job.addStep({
   run: 'npm publish',
   env: { NODE_AUTH_TOKEN: secret(app, 'NPM_TOKEN', { maxAgeDays: 90, provider: 'npm' }) },
 });
+```
+
+`defineSecret(def)` returns a frozen, typed definition that workflow packages export so constructs (`secret(this, def)`) and fleet ([`fromSecret(def)`](/cikick/docs/reference/fleet-config/)) share one name, max age and rotation steps:
+
+```ts
+export const DeployKey = defineSecret({
+  name: 'DEPLOY_KEY',
+  maxAgeDays: 30,
+  rotation: ['Generate a new key', 'Run `cikick-fleet secrets rotate DEPLOY_KEY`'],
+});
+job.addStep({ run: 'deploy', env: { KEY: secret(this, DeployKey) } });
 ```
 
 ## Resolvers
